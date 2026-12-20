@@ -4572,7 +4572,7 @@ ChatBot::~ChatBot()
         int result = shutdown(mConnectSocket, SD_SEND);
         if (result == SOCKET_ERROR)
         {
-            SystemDebugger::printToSystem("shutdown failed with error: " + WSAGetLastError());
+            SystemDebugger::printToSystem("shutdown failed with error: " + std::to_string(WSAGetLastError())); // Modificado. (corrigido: era UB string + int)
             closesocket(mConnectSocket);
             WSACleanup();
         }
@@ -4835,80 +4835,84 @@ void ChatBot::startLocalServer(int port, std::string mode)
         mThreadSocket.shutdown();
     }
 
-    mThreadSocket.setFunction(
-        [&]
-        {
-            int result = 0;
-            // Receive until the peer closes the connection.
-            do
-            {
-                try
-                {
-                    auto [resultPair, recvBufString] = recv_string(mConnectSocket);
-                    result                           = resultPair;
-                    if (result > 0)
-                    {
-                        if (!recvBufString.empty())
-                        {
-                            auto        json     = boost::json::parse(recvBufString);
-                            int         chatType = boost::json::value_to<int>(json.as_object()["chatType"]);
-                            std::string message  = boost::json::value_to<std::string>(json.as_object()["message"]);
-                            if ("ims" == mMode)
-                            {
-                                std::string sessionIdString = boost::json::value_to<std::string>(json.as_object()["sessionId"]);
-                                LLUUID      sessionId;
-                                if (!LLUUID::parseUUID(sessionIdString, &sessionId))
-                                {
-                                    SystemDebugger::printToSystem("Couldn't parse session UUID, ignoring message.");
-                                    continue;
-                                }
-                                std::string userIdString = boost::json::value_to<std::string>(json.as_object()["userId"]);
-                                LLUUID      userId;
-                                if (!LLUUID::parseUUID(userIdString, &userId))
-                                {
-                                    SystemDebugger::printToSystem("Couldn't parse user UUID, ignoring message.");
-                                    continue;
-                                }
-                                // Note that EInstantMessage::IM_NOTHING_SPECIAL responds to p2p IMs only,
-                                // in order to respond to Groups it should be EInstantMessage::IM_SESSION_SEND instead.
-                                LLIMModel::sendMessage(message, sessionId, userId, static_cast<EInstantMessage>(chatType));
-                            }
-                            else if ("local" == mMode)
-                            {
-                                FSNearbyChat::instance().sendChat(utf8str_to_wstring(message), static_cast<EChatType>(chatType));
-                            }
-                        }
-                        else
-                        {
-                            if ("local" == mMode)
-                            {
-                                FSNearbyChat::instance().sendChat(utf8str_to_wstring("Oops! I ignored you *laughs insanely*."),
-                                                                  EChatType::CHAT_TYPE_NORMAL);
-                            }
-                        }
-                    }
-                    else if (result == 0)
-                    {
-                        SystemDebugger::printToSystem("Socket connection closed.");
-                    }
-                    else
-                    {
-                        SystemDebugger::printToSystem("recv failed with error: " + std::to_string(WSAGetLastError()));
-                    }
-                }
-                catch (const std::exception& exception)
-                {
-                    SystemDebugger::printToSystem(exception.what());
-                    continue;
-                }
-            } while (result > 0);
-            // Cleanup.
-            closesocket(mConnectSocket);
-            WSACleanup();
-            mConnectSocket = INVALID_SOCKET;
-            SystemDebugger::printToSystem("Socket connection thread finished.");
-        });
+    // Modificado. (organizado: laco de recepcao movido para receiveLoop(); [this] em vez de [&])
+    mThreadSocket.setFunction([this] { receiveLoop(); });
     mThreadSocket.start();
+}
+
+// Modificado.
+// Laco que recebe e processa as mensagens vindas do ChatBotServer, executado na mThreadSocket.
+void ChatBot::receiveLoop()
+{
+    int result = 0;
+    // Receive until the peer closes the connection.
+    do
+    {
+        try
+        {
+            auto [resultPair, recvBufString] = recv_string(mConnectSocket);
+            result                           = resultPair;
+            if (result > 0)
+            {
+                if (!recvBufString.empty())
+                {
+                    auto        json     = boost::json::parse(recvBufString);
+                    int         chatType = boost::json::value_to<int>(json.as_object()["chatType"]);
+                    std::string message  = boost::json::value_to<std::string>(json.as_object()["message"]);
+                    if ("ims" == mMode)
+                    {
+                        std::string sessionIdString = boost::json::value_to<std::string>(json.as_object()["sessionId"]);
+                        LLUUID      sessionId;
+                        if (!LLUUID::parseUUID(sessionIdString, &sessionId))
+                        {
+                            SystemDebugger::printToSystem("Couldn't parse session UUID, ignoring message.");
+                            continue;
+                        }
+                        std::string userIdString = boost::json::value_to<std::string>(json.as_object()["userId"]);
+                        LLUUID      userId;
+                        if (!LLUUID::parseUUID(userIdString, &userId))
+                        {
+                            SystemDebugger::printToSystem("Couldn't parse user UUID, ignoring message.");
+                            continue;
+                        }
+                        // Note that EInstantMessage::IM_NOTHING_SPECIAL responds to p2p IMs only,
+                        // in order to respond to Groups it should be EInstantMessage::IM_SESSION_SEND instead.
+                        LLIMModel::sendMessage(message, sessionId, userId, static_cast<EInstantMessage>(chatType));
+                    }
+                    else if ("local" == mMode)
+                    {
+                        FSNearbyChat::instance().sendChat(utf8str_to_wstring(message), static_cast<EChatType>(chatType));
+                    }
+                }
+                else
+                {
+                    if ("local" == mMode)
+                    {
+                        FSNearbyChat::instance().sendChat(utf8str_to_wstring("Oops! I ignored you *laughs insanely*."),
+                                                          EChatType::CHAT_TYPE_NORMAL);
+                    }
+                }
+            }
+            else if (result == 0)
+            {
+                SystemDebugger::printToSystem("Socket connection closed.");
+            }
+            else
+            {
+                SystemDebugger::printToSystem("recv failed with error: " + std::to_string(WSAGetLastError()));
+            }
+        }
+        catch (const std::exception& exception)
+        {
+            SystemDebugger::printToSystem(exception.what());
+            continue;
+        }
+    } while (result > 0);
+    // Cleanup.
+    closesocket(mConnectSocket);
+    WSACleanup();
+    mConnectSocket = INVALID_SOCKET;
+    SystemDebugger::printToSystem("Socket connection thread finished.");
 }
 
 // Modificado.
@@ -4989,25 +4993,9 @@ void ChatBot::addIMchatHistoryEntry(LLUUID sessionId, LLChat chat)
 // Modificado.
 std::vector<LLChat> ChatBot::getChatHistoryEntries(std::vector<LLChat> chatHistory, int maxHistory)
 {
-    if (chatHistory.empty())
-    {
-        return chatHistory;
-    }
-
-    // Ensure the number of elements to return does not exceed the vector size.
-    size_t count = (maxHistory < chatHistory.size()) ? maxHistory : chatHistory.size();
-
-    // Create a new vector to store the result.
-    std::vector<LLChat> result(count);
-
-    // Copy the last elements from the original vector.
-    size_t chatHistroySize = chatHistory.size();
-    for (size_t i = 0; i < count; ++i)
-    {
-        result[count - 1 - i] = chatHistory[chatHistroySize - 1 - i];
-    }
-
-    return result;
+    // Retorna as ultimas maxHistory entradas, preservando a ordem original.
+    size_t count = std::min(static_cast<size_t>(std::max(maxHistory, 0)), chatHistory.size());
+    return std::vector<LLChat>(chatHistory.end() - count, chatHistory.end());
 }
 
 // Modificado.
@@ -5069,6 +5057,9 @@ void ChatBot::getAssistForChat(LLChatEntry* inputEditor, const LLUUID& sessionId
         auto freqPenalty         = gSavedPerAccountSettings.getF32("chat_bot_freq_penalty");
         auto presencePenalty     = gSavedPerAccountSettings.getF32("chat_bot_presence_penalty");
         auto maxCompletionTokens = gSavedPerAccountSettings.getU32("chat_bot_max_completion_tokens");
+        // Modificado. (flexibilidade com modelos novos)
+        auto reasoningEffort = gSavedPerAccountSettings.getString("chat_bot_reasoning_effort");
+        auto sendSampling    = gSavedPerAccountSettings.getBOOL("chat_bot_send_sampling");
 
         auto jsonModelsRole    = boost::json::object{ { "role", "developer" }, { "content", modelsRole } };
         auto jsonMessagesArray = boost::json::array{ jsonModelsRole };
@@ -5090,12 +5081,23 @@ void ChatBot::getAssistForChat(LLChatEntry* inputEditor, const LLUUID& sessionId
             jsonMessagesArray.push_back(jsonMessage);
         }
 
-        auto jsonMessage = boost::json::object{ { "model", modelName },
-                                                { "messages", jsonMessagesArray },
-                                                { "temperature", temperature },
-                                                { "frequency_penalty", freqPenalty },
-                                                { "presence_penalty", presencePenalty },
-                                                { "max_completion_tokens", maxCompletionTokens } };
+        // Modificado. Alguns modelos novos (GPT-5...) recusam temperature/penalties ou usam reasoning_effort.
+        // Diferente do servidor, o viewer nao re-tenta sem esses campos, entao eles sao opcionais aqui.
+        boost::json::object jsonMessage{ { "model", modelName },
+                                         { "messages", jsonMessagesArray },
+                                         { "max_completion_tokens", maxCompletionTokens } };
+        if (sendSampling)
+        {
+            jsonMessage["temperature"]       = temperature;
+            jsonMessage["frequency_penalty"] = freqPenalty;
+            jsonMessage["presence_penalty"]  = presencePenalty;
+        }
+        // Envia reasoning_effort somente quando for um valor real (nao o sentinela "(don't send)").
+        if (reasoningEffort == "none" || reasoningEffort == "minimal" || reasoningEffort == "low" ||
+            reasoningEffort == "medium" || reasoningEffort == "high")
+        {
+            jsonMessage["reasoning_effort"] = reasoningEffort;
+        }
 
         LLCore::HttpHeaders::ptr_t pHeader(new LLCore::HttpHeaders());
         LLCore::HttpOptions::ptr_t options(new LLCore::HttpOptions());
@@ -5104,7 +5106,7 @@ void ChatBot::getAssistForChat(LLChatEntry* inputEditor, const LLUUID& sessionId
         pHeader->append("Authorization", "Bearer " + apiKey);
 
         options->setRetries(2);
-        options->setTimeout(5000); // 5 secs.
+        options->setTimeout(30000); // Modificado. 30s (modelos de raciocinio sao lentos; antes 5s).
 
         auto jsonString = boost::json::serialize(jsonMessage);
 
@@ -5174,6 +5176,12 @@ bool ChatBotHandler::handleEvent(const LLSD& userdata)
             return false;
         }
     }
+    // Modificado. (corrigido: evita desreferenciar ponteiro nulo quando o mode e desconhecido)
+    if (!chatBot)
+    {
+        SystemDebugger::printToSystem("ChatBot mode desconhecido, ignorando.");
+        return false;
+    }
     if (chatBot->isChatBotSilent())
     {
         chatBot->silenceChatBot(FALSE);
@@ -5218,6 +5226,10 @@ class CheckChatBotControl final : public view_listener_t
                 return false;
             }
         }
+        if (!chatBot) // Modificado. (corrigido: evita null deref com mode desconhecido)
+        {
+            return false;
+        }
         return chatBot->isLocalServerStarted();
     }
 };
@@ -5234,9 +5246,8 @@ FloaterAnimationExplorer::FloaterAnimationExplorer(const LLSD& key) : AnimationE
 // Modificado.
 void FloaterAnimationExplorer::requestList()
 {
-    for (std::deque<RecentAnimationList::AnimationEntry>::iterator iter = mAnimationList.begin(); iter != mAnimationList.end(); ++iter)
+    for (const RecentAnimationList::AnimationEntry& entry : mAnimationList)
     {
-        RecentAnimationList::AnimationEntry entry = *iter;
         addAnimation(entry.animationID, entry.playedBy, entry.time);
     }
 }
@@ -5253,9 +5264,8 @@ void FloaterAnimationExplorer::updateList(F64 current_timestamp)
 
     // go through the full animation scroll list
     std::vector<LLScrollListItem*> items = mAnimationScrollList->getAllData();
-    for (std::vector<LLScrollListItem*>::iterator list_iter = items.begin(); list_iter != items.end(); ++list_iter)
+    for (LLScrollListItem* item : items)
     {
-        LLScrollListItem* item = *list_iter;
 
         // get a pointer to the "Played" column text
         LLScrollListText* played_text = dynamic_cast<LLScrollListText*>(item->getColumn(played_column));
@@ -5270,11 +5280,10 @@ void FloaterAnimationExplorer::updateList(F64 current_timestamp)
 
         // go through the list of playing animations to find out if this animation played by
         // this object is still running
-        for (LLVOAvatar::AnimSourceIterator anim_iter = mAvatarp->mAnimationSources.begin(); anim_iter != mAvatarp->mAnimationSources.end();
-             ++anim_iter)
+        for (const auto& anim_source : mAvatarp->mAnimationSources)
         {
             // object and animation found
-            if (anim_iter->first == object_id && anim_iter->second == anim_id)
+            if (anim_source.first == object_id && anim_source.second == anim_id)
             {
                 // set text to "Still playing" and break out of this loop
                 played_text->setText(LLTrans::getString("animation_explorer_still_playing"));
@@ -5447,19 +5456,14 @@ public:
                     if (avatar)
                     {
                         LLToolMgr::instance().enterBuildMode();
-                        for (std::map<S32, LLViewerJointAttachment*>::iterator attachmentPointIterator = avatar->mAttachmentPoints.begin();
-                             attachmentPointIterator != avatar->mAttachmentPoints.end();
-                             ++attachmentPointIterator)
+                        for (const auto& attachmentPointPair : avatar->mAttachmentPoints)
                         {
-                            LLViewerJointAttachment* attachmentPoint = (*attachmentPointIterator).second;
+                            LLViewerJointAttachment* attachmentPoint = attachmentPointPair.second;
                             if (attachmentPoint)
                             {
-                                for (std::vector<LLPointer<LLViewerObject>>::iterator attachedObjectIterator =
-                                         attachmentPoint->mAttachedObjects.begin();
-                                     attachedObjectIterator != attachmentPoint->mAttachedObjects.end();
-                                     ++attachedObjectIterator)
+                                for (const LLPointer<LLViewerObject>& attachedObjectPtr : attachmentPoint->mAttachedObjects)
                                 {
-                                    LLViewerObject* attachedObject = (*attachedObjectIterator).get();
+                                    LLViewerObject* attachedObject = attachedObjectPtr.get();
                                     if (attachedObject->isRoot() || attachedObject->isRootEdit())
                                     {
                                         LLSelectMgr::instance().addAsIndividual(attachedObject);
@@ -5482,10 +5486,8 @@ class AvatarBigHeadMode final : public view_listener_t
 {
     void growJointRecursively(LLJoint* joint, F32 offset)
     {
-        for (std::vector<LLJoint*>::iterator jointIterator = joint->mChildren.begin(); jointIterator != joint->mChildren.end();
-             ++jointIterator)
+        for (LLJoint* childJoint : joint->mChildren)
         {
-            LLJoint* childJoint = *jointIterator;
             childJoint->setScale(LLVector3(childJoint->getScale().mV[VX] + offset, childJoint->getScale().mV[VY] + offset,
                                            childJoint->getScale().mV[VZ] + offset));
             growJointRecursively(childJoint, offset);
@@ -5506,10 +5508,8 @@ class AvatarBigHeadMode final : public view_listener_t
                     F32      offset = 2.0f;
                     head->setScale(
                         LLVector3(head->getScale().mV[VX] + offset, head->getScale().mV[VY] + offset, head->getScale().mV[VZ] + offset));
-                    for (std::vector<LLJoint*>::iterator headIterator = head->mChildren.begin(); headIterator != head->mChildren.end();
-                         ++headIterator)
+                    for (LLJoint* headChild : head->mChildren)
                     {
-                        LLJoint*    headChild = *headIterator;
                         std::string jointName = headChild->getName();
                         BOOL        isHead    = FALSE;
                         if ("HEAD" == jointName)
@@ -5582,17 +5582,12 @@ class AvatarBorrowMeItMode final : public view_listener_t
                 LLVOAvatar* avatar = find_avatar_from_object(object);
                 if (avatar)
                 {
-                    for (std::map<S32, LLViewerJointAttachment*>::iterator attachmentPointIterator = avatar->mAttachmentPoints.begin();
-                         attachmentPointIterator != avatar->mAttachmentPoints.end();
-                         ++attachmentPointIterator)
+                    for (const auto& attachmentPointPair : avatar->mAttachmentPoints)
                     {
-                        LLViewerJointAttachment* attachmentPoint = (*attachmentPointIterator).second;
-                        for (std::vector<LLPointer<LLViewerObject>>::iterator attachedObjectsIterator =
-                                 attachmentPoint->mAttachedObjects.begin();
-                             attachedObjectsIterator != attachmentPoint->mAttachedObjects.end();
-                             ++attachedObjectsIterator)
+                        LLViewerJointAttachment* attachmentPoint = attachmentPointPair.second;
+                        for (const LLPointer<LLViewerObject>& attachedObjectPtr : attachmentPoint->mAttachedObjects)
                         {
-                            LLViewerObject* attachedObject = attachedObjectsIterator->get();
+                            LLViewerObject* attachedObject = attachedObjectPtr.get();
                             LLVOVolume*     objectVolume   = dynamic_cast<LLVOVolume*>(attachedObject);
                             if (objectVolume && objectVolume->isRiggedMesh())
                             {
@@ -6080,20 +6075,14 @@ void FloaterParticlesExplorer::refresh()
         }
     }
     mParticlesList->operateOnAll(LLScrollListCtrl::OP_DELETE);
-    for (std::map<LLUUID, std::map<LLUUID, LLUUID>>::iterator particleOwnersIterator = mParticleOwners.begin();
-         particleOwnersIterator != mParticleOwners.end();
-         ++particleOwnersIterator)
+    for (const auto& particleOwnersPair : mParticleOwners)
     {
-        LLAvatarName                                av_name;
-        std::string                                 owner_name;
-        std::pair<LLUUID, std::map<LLUUID, LLUUID>> particleOwnersPair = *particleOwnersIterator;
-        for (std::map<LLUUID, LLUUID>::iterator imageIDiterator = particleOwnersPair.second.begin();
-             imageIDiterator != particleOwnersPair.second.end();
-             ++imageIDiterator)
+        LLAvatarName av_name;
+        std::string  owner_name;
+        for (const auto& imageIDpair : particleOwnersPair.second)
         {
-            std::pair<LLUUID, LLUUID> imageIDpair = *imageIDiterator;
-            LLUUID                    idOwner     = particleOwnersPair.first;
-            LLUUID                    sourceID    = imageIDpair.second;
+            LLUUID idOwner  = particleOwnersPair.first;
+            LLUUID sourceID = imageIDpair.second;
             if (LLAvatarNameCache::get(idOwner, &av_name))
             {
                 BOOL fRlvCanShowName = (RlvActions::canShowName(RlvActions::SNC_DEFAULT, idOwner));
@@ -6193,51 +6182,43 @@ FloaterTextureExplorer::~FloaterTextureExplorer()
 // Modificado.
 void FloaterTextureExplorer::loadTexture(LLViewerObject* viewerObject, S32 index)
 {
-    LLViewerTexture* image      = viewerObject->getTEImage(index);
-    LLViewerTexture* normal     = viewerObject->getTENormalMap(index);
-    LLViewerTexture* specular   = viewerObject->getTESpecularMap(index);
-    LLUUID           imageID    = image->getID();
-    LLUUID           normalID   = normal->getID();
-    LLUUID           specularID = specular->getID();
-    if (image && imageID != mDefaultViewerTextureID)
+    // Modificado. (corrigido: checar nulo ANTES de chamar getID(), e helper para evitar repeticao)
+    LLViewerTexture* image    = viewerObject->getTEImage(index);
+    LLViewerTexture* normal   = viewerObject->getTENormalMap(index);
+    LLViewerTexture* specular = viewerObject->getTESpecularMap(index);
+
+    auto addTexture = [this](LLViewerTexture* texture, const char* type)
     {
-        if (std::find(mTextureUUIDs.begin(), mTextureUUIDs.end(), imageID) == mTextureUUIDs.end())
+        if (!texture)
         {
-            mTextureUUIDs.push_back(imageID);
-            mTexturesInfo.push_back(std::make_pair("image", imageID));
+            return;
         }
-    }
-    if (normal && normalID != mDefaultViewerTextureID)
-    {
-        if (std::find(mTextureUUIDs.begin(), mTextureUUIDs.end(), normalID) == mTextureUUIDs.end())
+        LLUUID id = texture->getID();
+        if (id != mDefaultViewerTextureID && std::find(mTextureUUIDs.begin(), mTextureUUIDs.end(), id) == mTextureUUIDs.end())
         {
-            mTextureUUIDs.push_back(normalID);
-            mTexturesInfo.push_back(std::make_pair("normal", normalID));
+            mTextureUUIDs.push_back(id);
+            mTexturesInfo.push_back(std::make_pair(type, id));
         }
-    }
-    if (specular && specularID != mDefaultViewerTextureID)
-    {
-        if (std::find(mTextureUUIDs.begin(), mTextureUUIDs.end(), specularID) == mTextureUUIDs.end())
-        {
-            mTextureUUIDs.push_back(specularID);
-            mTexturesInfo.push_back(std::make_pair("specular", specularID));
-        }
-    }
+    };
+
+    addTexture(image, "image");
+    addTexture(normal, "normal");
+    addTexture(specular, "specular");
 }
 
 // Modificado.
 void FloaterTextureExplorer::loadTexturesRecursively(LLViewerObject* viewerObject)
 {
-    for (std::list<LLPointer<LLViewerObject>>::const_iterator viewerObjectIterator = viewerObject->getChildren().begin();
-         viewerObjectIterator != viewerObject->getChildren().end();
-         ++viewerObjectIterator)
+    // Modificado. (simplificado: range-based for; a recursao saiu do loop de TEs, onde era chamada
+    // uma vez por face sem necessidade)
+    for (const LLPointer<LLViewerObject>& childPtr : viewerObject->getChildren())
     {
-        LLViewerObject* child = *viewerObjectIterator;
+        LLViewerObject* child = childPtr.get();
         for (S32 index = 0; index < child->getNumTEs(); ++index)
         {
             loadTexture(child, index);
-            loadTexturesRecursively(child);
         }
+        loadTexturesRecursively(child);
     }
 }
 
@@ -6368,15 +6349,12 @@ void FloaterTextureExplorer::refresh()
         }
     }
     mTextureList->operateOnAll(LLScrollListCtrl::OP_DELETE);
-    for (std::vector<std::pair<std::string, LLUUID>>::iterator textureUUIDsIterator = mTexturesInfo.begin();
-         textureUUIDsIterator != mTexturesInfo.end();
-         ++textureUUIDsIterator)
+    for (const auto& textureInfo : mTexturesInfo)
     {
-        LLAvatarName                   av_name;
-        std::string                    owner_name;
-        std::pair<std::string, LLUUID> textureInfo          = *textureUUIDsIterator;
-        std::string                    textureType          = textureInfo.first;
-        LLUUID                         textureID            = textureInfo.second;
+        LLAvatarName av_name;
+        std::string  owner_name;
+        std::string  textureType = textureInfo.first;
+        LLUUID       textureID   = textureInfo.second;
         LLViewerFetchedTexture*        viewerFetchedTexture = LLViewerTextureManager::getFetchedTexture(
             textureID, FTT_DEFAULT, MIPMAP_TRUE, LLGLTexture::BOOST_PREVIEW, LLViewerTexture::LOD_TEXTURE);
         if (viewerFetchedTexture && (viewerFetchedTexture->mComment.find("a") != viewerFetchedTexture->mComment.end()))

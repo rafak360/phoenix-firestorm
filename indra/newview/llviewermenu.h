@@ -374,6 +374,7 @@ private:
     int                                             recv_all(SOCKET sock, void* buf, size_t buf_len);
     int                                             send_all(SOCKET sock, const void* buf, size_t buf_len);
     int                                             send_string(SOCKET sock, const std::string& msg);
+    void                                            receiveLoop(); // Modificado.
     std::vector<LLChat>                             mLocalChatHistory;
     std::unordered_map<LLUUID, std::vector<LLChat>> mIMchatHistory;
     std::pair<int, std::string>                     recv_string(SOCKET sock);

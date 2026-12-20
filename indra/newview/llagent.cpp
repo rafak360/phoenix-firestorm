@@ -559,6 +559,7 @@ void LLAgent::updateFSAlwaysFly(const LLSD &data)
 //-----------------------------------------------------------------------------
 // init()
 //-----------------------------------------------------------------------------
+#include "animationexplorer.h" // Modificado. (para LocalAnimationKeeper usado em init())
 void LLAgent::init()
 {
     mMoveTimer.start();
@@ -578,6 +579,12 @@ void LLAgent::init()
     gSavedPerAccountSettings.declareF32("chat_bot_presence_penalty", 0.0f, "Declared in code.", LLControlVariable::PERSIST_NONDFT);
     gSavedPerAccountSettings.declareU32("chat_bot_max_completion_tokens", 2048, "Declared in code.", LLControlVariable::PERSIST_NONDFT);
     gSavedPerAccountSettings.declareU32("chat_bot_max_history", 10, "Declared in code.", LLControlVariable::PERSIST_NONDFT);
+    // Modificado. (flexibilidade com modelos novos do ChatGPT)
+    gSavedPerAccountSettings.declareString("chat_bot_reasoning_effort", "(don't send)", "Declared in code.", LLControlVariable::PERSIST_NONDFT);
+    gSavedPerAccountSettings.declareBOOL("chat_bot_send_sampling", true, "Declared in code.", LLControlVariable::PERSIST_NONDFT);
+    // Animacoes salvas localmente (botao "Open" do Animation Explorer); persistidas para re-injetar.
+    gSavedPerAccountSettings.declareLLSD("LocalSavedAnimations", LLSD(), "Declared in code.", LLControlVariable::PERSIST_NONDFT);
+    LocalAnimationKeeper::instance().start();
     // Fim da modificação.
 
     gSavedSettings.declareBOOL("SlowMotionAnimation", false, "Declared in code", LLControlVariable::PERSIST_NO);

@@ -6231,6 +6231,10 @@ bool LLPanelPreferenceChatBot::postBuild()
 
     getChild<LLSpinCtrl>("max_history")->setControlVariable(gSavedPerAccountSettings.getControl("chat_bot_max_history"));
 
+    // Modificado.
+    getChild<LLComboBox>("reasoning_effort")->setControlVariable(gSavedPerAccountSettings.getControl("chat_bot_reasoning_effort"));
+    getChild<LLCheckBoxCtrl>("send_sampling")->setControlVariable(gSavedPerAccountSettings.getControl("chat_bot_send_sampling"));
+
     loadCredential();
     return LLPanelPreference::postBuild();
 }
@@ -6257,6 +6261,8 @@ void LLPanelPreferenceChatBot::setDefaults()
     gSavedPerAccountSettings.getControl("chat_bot_presence_penalty")->resetToDefault(true);
     gSavedPerAccountSettings.getControl("chat_bot_max_completion_tokens")->resetToDefault(true);
     gSavedPerAccountSettings.getControl("chat_bot_max_history")->resetToDefault(true);
+    gSavedPerAccountSettings.getControl("chat_bot_reasoning_effort")->resetToDefault(true); // Modificado.
+    gSavedPerAccountSettings.getControl("chat_bot_send_sampling")->resetToDefault(true);    // Modificado.
 }
 
 // Modificado.

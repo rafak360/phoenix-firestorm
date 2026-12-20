@@ -41,7 +41,7 @@ private:
     LLCheckBoxCtrl*   mAvatarSounds{ nullptr };
     LLCheckBoxCtrl*   mObjectSounds{ nullptr };
     LLCheckBoxCtrl*   mPaused{ nullptr };
-    LLCheckBoxCtrl*   mGrieferSounds; // Modificado.
+    LLCheckBoxCtrl*   mGrieferSounds{ nullptr }; // Modificado.
 
     std::unordered_map<size_t, std::pair<std::pair<LLVector3d, LLVector3d>, LLVector3d>> mUniqueOwnerAndSoundPositionsMap; // Modificado.
 

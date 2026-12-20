@@ -121,8 +121,8 @@ protected:
     avatar_name_cache_connection_map_t                    mAvatarNameCacheConnections;
 
     void draw() override;
-    void virtual update();                          // request list update from RecentAnimationList // Modificado.
-    void virtual updateList(F64 current_timestamp); // update times and playing status in animation list // Modificado.
+    virtual void update();                          // request list update from RecentAnimationList // Modificado.
+    virtual void updateList(F64 current_timestamp); // update times and playing status in animation list // Modificado.
     void startMotion(const LLUUID& motionID);
 
     void onSelectAnimation();
@@ -134,6 +134,30 @@ protected:
     void        onOpenPressed();                                                                // Modificado.
     void        createLocalAnimation(const LLUUID& folderId, const std::string& animationName); // Modificado.
     std::string stripDisplayName(const std::string& fullAvatarName);                            // Modificado.
+};
+
+// Modificado.
+// Mantem as animacoes salvas localmente (botao "Open" do Animation Explorer) presentes na pasta de
+// inventario mesmo quando o inventario e re-sincronizado com o servidor. Essas animacoes sao "ghost"
+// (so existem no cliente, sem respaldo no servidor), entao sem isto somem em refetches/relogs.
+#include "llinventoryobserver.h"
+class LocalAnimationKeeper final : public LLInventoryObserver
+{
+public:
+    static LocalAnimationKeeper& instance();
+
+    void start();                                                  // Registra o observer (chamar uma vez no login).
+    void save(const LLUUID& animationID, const std::string& name); // Persiste a animacao salva.
+    void changed(U32 mask) override;                               // Re-injeta o que o servidor removeu.
+
+private:
+    LocalAnimationKeeper() = default;
+
+    LLUUID findFolder() const; // Pasta "Temp.(...)" dentro de Animations, ou null.
+    void   injectAll();        // Garante que todas as animacoes persistidas estao na pasta.
+
+    bool mRegistered{ false };
+    bool mCreatingFolder{ false };
 };
 
 #endif // ANIMATIONEXPLORER_H

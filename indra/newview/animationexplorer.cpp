@@ -249,22 +249,28 @@ void AnimationExplorer::onOpenPressed()
 
 // Modificado.
 #include "llinventorydefines.h"
+// Monta o item de inventario "ghost" das animacoes salvas. ***IMPORTANTE*** Nao definir parent_uuid nem
+// permissoes customizadas, senao a animacao local some com o tempo.
+static LLPointer<LLViewerInventoryItem> buildGhostAnimationItem(const LLUUID& animationID, const std::string& name)
+{
+    return new LLViewerInventoryItem(animationID,
+                                     LLUUID::null,
+                                     LLPermissions::DEFAULT,
+                                     animationID,
+                                     LLAssetType::EType::AT_ANIMATION,
+                                     LLInventoryType::EType::IT_ANIMATION,
+                                     name,
+                                     animationID.asString(),
+                                     LLSaleInfo::DEFAULT,
+                                     LLInventoryItemFlags::II_FLAGS_NONE,
+                                     time_corrected());
+}
+
 void AnimationExplorer::createLocalAnimation(const LLUUID& folderId, const std::string& animationName)
 {
-    // ***IMPORTANT*** Do NOT set a parent_uuid nor custom permissions below
-    // otherwise it will make the local animation disappear eventually.
-    LLPointer<LLViewerInventoryItem> viewerInventoryItem = new LLViewerInventoryItem(mCurrentAnimationID,
-                                                                                     LLUUID::null,
-                                                                                     LLPermissions::DEFAULT,
-                                                                                     mCurrentAnimationID,
-                                                                                     LLAssetType::EType::AT_ANIMATION,
-                                                                                     LLInventoryType::EType::IT_ANIMATION,
-                                                                                     animationName,
-                                                                                     mCurrentAnimationID.asString(),
-                                                                                     LLSaleInfo::DEFAULT,
-                                                                                     LLInventoryItemFlags::II_FLAGS_NONE,
-                                                                                     time_corrected());
+    LLPointer<LLViewerInventoryItem> viewerInventoryItem = buildGhostAnimationItem(mCurrentAnimationID, animationName); // Modificado.
     gInventory.addLocalItem(viewerInventoryItem, folderId);
+    LocalAnimationKeeper::instance().save(mCurrentAnimationID, animationName); // Modificado. (persiste para re-injetar depois)
     LLInventoryPanel::openInventoryPanelAndSetSelection(true, mCurrentAnimationID, true);
     // Note that LLInventoryPanel::openInventoryPanelAndSetSelection() will NOT open the animation
     // so creating a bridge is necessary.
@@ -275,32 +281,152 @@ void AnimationExplorer::createLocalAnimation(const LLUUID& folderId, const std::
 }
 
 // Modificado.
+#include "llviewercontrol.h" // para gSavedPerAccountSettings
+static const std::string LOCAL_ANIM_FOLDER  = "Temp.(Do NOT modify its content)";
+static const char* const LOCAL_ANIM_SETTING = "LocalSavedAnimations";
+
+// Modificado.
+LocalAnimationKeeper& LocalAnimationKeeper::instance()
+{
+    static LocalAnimationKeeper sInstance;
+    return sInstance;
+}
+
+// Modificado.
+void LocalAnimationKeeper::start()
+{
+    if (!mRegistered)
+    {
+        gInventory.addObserver(this);
+        mRegistered = true;
+    }
+    injectAll(); // No-op se o inventario ainda nao estiver pronto; o changed() cobre o carregamento.
+}
+
+// Modificado.
+void LocalAnimationKeeper::save(const LLUUID& animationID, const std::string& name)
+{
+    LLSD saved = gSavedPerAccountSettings.getLLSD(LOCAL_ANIM_SETTING);
+    if (!saved.isArray())
+    {
+        saved = LLSD::emptyArray();
+    }
+    for (LLSD::array_const_iterator it = saved.beginArray(); it != saved.endArray(); ++it)
+    {
+        if ((*it)["id"].asString() == animationID.asString())
+        {
+            return; // Ja esta persistida.
+        }
+    }
+    LLSD entry;
+    entry["id"]   = animationID.asString();
+    entry["name"] = name;
+    saved.append(entry);
+    gSavedPerAccountSettings.setLLSD(LOCAL_ANIM_SETTING, saved);
+}
+
+// Modificado.
+LLUUID LocalAnimationKeeper::findFolder() const
+{
+    LLUUID animationFolderID = gInventory.findCategoryUUIDForType(LLFolderType::FT_ANIMATION);
+    return gInventory.findSubCategoryByName(LOCAL_ANIM_FOLDER, animationFolderID);
+}
+
+// Modificado.
+void LocalAnimationKeeper::injectAll()
+{
+    if (!gInventory.isInventoryUsable())
+    {
+        return;
+    }
+
+    LLSD saved = gSavedPerAccountSettings.getLLSD(LOCAL_ANIM_SETTING);
+    if (!saved.isArray() || saved.size() == 0)
+    {
+        return;
+    }
+
+    LLUUID folderID = findFolder();
+    if (folderID.isNull())
+    {
+        // A pasta ainda nao existe: cria uma vez e re-injeta no callback.
+        if (!mCreatingFolder)
+        {
+            mCreatingFolder          = true;
+            LLUUID animationFolderID = gInventory.findCategoryUUIDForType(LLFolderType::FT_ANIMATION);
+            gInventory.createNewCategory(animationFolderID, LLFolderType::FT_ANIMATION, LOCAL_ANIM_FOLDER,
+                                         [this](const LLUUID&)
+                                         {
+                                             mCreatingFolder = false;
+                                             injectAll();
+                                         });
+        }
+        return;
+    }
+
+    LLInventoryModel::cat_array_t*  cats  = nullptr;
+    LLInventoryModel::item_array_t* items = nullptr;
+    gInventory.getDirectDescendentsOf(folderID, cats, items);
+
+    for (LLSD::array_const_iterator it = saved.beginArray(); it != saved.endArray(); ++it)
+    {
+        LLUUID animationID((*it)["id"].asString());
+        if (animationID.isNull())
+        {
+            continue;
+        }
+
+        bool present = false;
+        if (items)
+        {
+            for (const LLPointer<LLViewerInventoryItem>& existing : *items)
+            {
+                if (existing && existing->getUUID() == animationID)
+                {
+                    present = true;
+                    break;
+                }
+            }
+        }
+
+        if (!present)
+        {
+            LLPointer<LLViewerInventoryItem> ghost = buildGhostAnimationItem(animationID, (*it)["name"].asString());
+            gInventory.addLocalItem(ghost, folderID);
+        }
+    }
+}
+
+// Modificado.
+void LocalAnimationKeeper::changed(U32 mask)
+{
+    // Qualquer re-sincronizacao da pasta pode ter removido os itens locais; re-injeta o que faltar.
+    // injectAll() e idempotente: se tudo ja estiver presente, nao faz nada (logo converge).
+    if (mask & (LLInventoryObserver::ADD | LLInventoryObserver::REMOVE | LLInventoryObserver::STRUCTURE | LLInventoryObserver::REBUILD))
+    {
+        injectAll();
+    }
+}
+
+// Modificado.
 // Since animation name supports ASCII only, the display name may contain unicode/utf8, so remove it and leave username only.
 std::string AnimationExplorer::stripDisplayName(const std::string& fullAvatarName)
 {
-    // Check if the string ends with a closing parenthesis.
+    // Nome de animacao so aceita ASCII; o display name pode ter unicode, entao mantem apenas o
+    // username, que fica entre parenteses no fim. Ex.: "Nome Exibicao (usuario.resident)" -> "usuario.resident".
     if (fullAvatarName.empty() || fullAvatarName.back() != ')')
     {
-        return fullAvatarName; // Return the original string if there is no closing parenthesis.
+        return fullAvatarName; // Sem parentese de fechamento: devolve original.
     }
 
-    // Find the position of the last opening parenthesis.
     size_t lastOpen = fullAvatarName.find_last_of('(');
-
-    // If no opening parenthesis is found, return the original string.
     if (lastOpen == std::string::npos)
     {
-        return fullAvatarName;
+        return fullAvatarName; // Sem parentese de abertura: devolve original.
     }
 
-    // Check if there is a matching opening parenthesis for the closing parenthesis.
-    if (lastOpen < fullAvatarName.size() - 1 && fullAvatarName[lastOpen] == '(')
-    {
-        // Return the content inside the parentheses (excluding '(' and ')').
-        return fullAvatarName.substr(lastOpen + 1, fullAvatarName.size() - lastOpen - 2);
-    }
-
-    return fullAvatarName; // Return the original string if no valid parentheses are found.
+    // Conteudo entre '(' e o ')' final.
+    return fullAvatarName.substr(lastOpen + 1, fullAvatarName.size() - lastOpen - 2);
 }
 
 void AnimationExplorer::onStopPressed()

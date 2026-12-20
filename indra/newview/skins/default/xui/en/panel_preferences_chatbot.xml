@@ -2,7 +2,7 @@
 <panel
  border="true"
  follows="all"
- height="440"
+ height="520"
  layout="topleft"
  left="1"
  top="1"
@@ -23,18 +23,21 @@
     </text>
     <combo_box
      control_name="modelNameComboBox"
+     allow_text_entry="true"
      follows="left|top"
      height="23"
      layout="topleft"
      left="30"
      max_chars="135"
      name="model_name"
+     tool_tip="Pick a model or type any new ChatGPT model name."
      width="150">
-        <combo_box.item
-         enabled="true"
-         label="gpt-4o-mini"
-         name="gpt4omini"
-         value="gpt-4o-mini" />
+        <combo_box.item enabled="true" label="gpt-5.4-mini" name="gpt_5_4_mini" value="gpt-5.4-mini" />
+        <combo_box.item enabled="true" label="gpt-5.4-nano" name="gpt_5_4_nano" value="gpt-5.4-nano" />
+        <combo_box.item enabled="true" label="gpt-5.4"      name="gpt_5_4"      value="gpt-5.4" />
+        <combo_box.item enabled="true" label="gpt-5-mini"   name="gpt_5_mini"   value="gpt-5-mini" />
+        <combo_box.item enabled="true" label="gpt-4.1-mini" name="gpt_4_1_mini" value="gpt-4.1-mini" />
+        <combo_box.item enabled="true" label="gpt-4o-mini"  name="gpt4omini"    value="gpt-4o-mini" />
     </combo_box>
     <button
      follows="left|top"
@@ -213,4 +216,44 @@
      min_val="1"
      name="max_history"
      width="75" />
+    <text
+         type="string"
+         length="1"
+         follows="left|top"
+         height="10"
+         layout="topleft"
+         left="30"
+         name="reasoning_effort_label"
+         tool_tip="Reasoning effort for reasoning models (GPT-5...). '(don't send)' keeps the request as before; 'none'/'minimal' = faster, cheaper replies."
+         mouse_opaque="false"
+         top_pad="12"
+         width="200">
+        Reasoning effort:
+    </text>
+    <combo_box
+     follows="left|top"
+     height="23"
+     layout="topleft"
+     left="30"
+     name="reasoning_effort"
+     top_pad="5"
+     width="150">
+        <combo_box.item enabled="true" label="(don't send)" name="dont_send" value="(don't send)" />
+        <combo_box.item enabled="true" label="none"         name="none"      value="none" />
+        <combo_box.item enabled="true" label="minimal"      name="minimal"   value="minimal" />
+        <combo_box.item enabled="true" label="low"          name="low"       value="low" />
+        <combo_box.item enabled="true" label="medium"       name="medium"    value="medium" />
+        <combo_box.item enabled="true" label="high"         name="high"      value="high" />
+    </combo_box>
+    <check_box
+     control_name="sendSampling"
+     follows="left|top"
+     height="16"
+     layout="topleft"
+     left="30"
+     name="send_sampling"
+     label="Send temperature / penalties"
+     tool_tip="Turn off for new models that reject temperature or frequency/presence penalties."
+     top_pad="12"
+     width="300" />
 </panel>
