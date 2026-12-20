@@ -211,6 +211,12 @@ bool FSFloaterNearbyChat::postBuild()
     mChatTypeCombo->selectByValue("say");
     mChatTypeCombo->setCommitCallback(boost::bind(&FSFloaterNearbyChat::onChatTypeChanged, this));
     mSendChatButton = getChild<LLButton>("send_chat");
+    childSetAction("chatbot_assist_btn",
+                   boost::bind(&ChatBot::getAssistForChat,
+                               &mChatBot,
+                               mInputEditor,
+                               LLUUID::null)); // Modificado. Note that it must be passed as a pointer &mChatBot, do NOT pass it by value by
+                                               // removing the & from it or it will crash.
     mSendChatButton->setCommitCallback(boost::bind(&FSFloaterNearbyChat::onChatBoxCommit, this));
     onChatTypeChanged();
 
@@ -327,6 +333,38 @@ void FSFloaterNearbyChat::addMessage(const LLChat& chat,bool archive,const LLSD 
             container->startFlashingTab(this, chat.mText);
         }
     }
+
+        // Modificado.
+    if (chat.mSourceType == CHAT_SOURCE_AGENT)
+    {
+        LLChat       chatFromNameReplaced = chat; // Since chat is a const.
+        LLAvatarName av_name;
+        bool         isAvatarNameInCache = LLAvatarNameCache::get(chat.mFromID, &av_name);
+        // ***IMPORTANT*** ChatGPT API does NOT support whitespace and other special characters in the optional name parameter,
+        // since the actual chat.mFromName contains displayname + username so that also contain whitespace and/or special characters,
+        // therefore replace it with usernames only.
+        chatFromNameReplaced.mFromName = isAvatarNameInCache ? av_name.getUserNameForDisplay() : chat.mFromID.asString();
+        // Yeah it could be my own message, ChatGPT assist needs it.
+        mChatBot.addLocalChatHistoryEntry(chatFromNameReplaced);
+        // If it's not my message, ChatBotServer does NOT need your own messages.
+        if (gAgentID != chat.mFromID)
+        {
+            if (mChatBot.isLocalServerStarted())
+            {
+                if (isAvatarNameInCache)
+                {
+                    // ***IMPORTANT*** Do NOT replace the variable chat with chatFromNameReplaced below,
+                    // since it needs the display name format + username for the ChatBotServer.
+                    mChatBot.sendMessage(chat, chatFromNameReplaced.mFromName);
+                }
+                else
+                {
+                    SystemDebugger::printToSystem("Couldn't find avatar name in cache, ignoring last local message.");
+                }
+            }
+        }
+    }
+    // Fim da modificação.
 
     if (gSavedPerAccountSettings.getBOOL("LogNearbyChat"))
     {

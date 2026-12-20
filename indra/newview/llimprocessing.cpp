@@ -810,6 +810,7 @@ static void notification_display_name_callback(const LLUUID& id,
     LLNotificationsUtil::add(name, substitutions, payload);
 }
 
+ChatBot LLIMProcessing::sChatBot; // Modificado.
 void LLIMProcessing::processNewMessage(LLUUID from_id,
     bool from_group,
     LLUUID to_id,
@@ -2525,6 +2526,33 @@ void LLIMProcessing::processNewMessage(LLUUID from_id,
     if (viewer_window && dialog != IM_TYPING_START && dialog != IM_TYPING_STOP && sFlashIcon && (sFSFlashOnObjectIM || (chat.mChatType != CHAT_TYPE_IM)) && !is_muted)
     {
         viewer_window->flashIcon(5.f);
+    }
+
+    // Modificado.
+    // Note that p2p IMs (EInstantMessage::IM_NOTHING_SPECIAL),
+    // Group IMs (EInstantMessage::IM_SESSION_SEND).
+    if ((EInstantMessage::IM_NOTHING_SPECIAL == dialog) || (EInstantMessage::IM_SESSION_SEND == dialog) || from_group)
+    {
+        // Note that when it's a group chat, it may be your own message,
+        // so ignore it since ChatBotServer and fsfloaterim is handling your own IM messages already.
+        if (gAgentID != chat.mFromID)
+        {
+            chat.mChatType = static_cast<EChatType>(EChatType::CHAT_TYPE_IM | dialog);
+            sChatBot.addIMchatHistoryEntry(session_id, chat);
+            if (sChatBot.isLocalServerStarted())
+            {
+                LLAvatarName av_name;
+                if (LLAvatarNameCache::get(chat.mFromID, &av_name))
+                {
+                    chat.mSessionID = session_id;
+                    sChatBot.sendMessage(chat, av_name.getUserNameForDisplay());
+                }
+                else
+                {
+                    SystemDebugger::printToSystem("Couldn't find avatar name in cache, ignoring last IM.");
+                }
+            }
+        }
     }
 }
 

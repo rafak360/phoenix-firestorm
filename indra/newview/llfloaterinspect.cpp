@@ -68,6 +68,7 @@
 LLFloaterInspect::LLFloaterInspect(const LLSD& key)
   : LLFloater(key),
     mDirty(false),
+    mNoChildren(false), // Modificado.
     mOwnerNameCacheConnection(),
     mCreatorNameCacheConnection(),
     // <FS:Ansariel> FIRE-22292: Configurable columns
@@ -79,6 +80,7 @@ LLFloaterInspect::LLFloaterInspect(const LLSD& key)
     mCommitCallbackRegistrar.add("Inspect.OwnerProfile",    boost::bind(&LLFloaterInspect::onClickOwnerProfile, this));
     mCommitCallbackRegistrar.add("Inspect.CreatorProfile",  boost::bind(&LLFloaterInspect::onClickCreatorProfile, this));
     mCommitCallbackRegistrar.add("Inspect.SelectObject",    boost::bind(&LLFloaterInspect::onSelectObject, this));
+    mCommitCallbackRegistrar.add("Inspect.TextureExplorer", boost::bind(&LLFloaterInspect::onClickTextureExplorer, this)); // Modificado.
 
     // <FS:Ansariel> FIRE-22292: Configurable columns
     mColumnBits["object_name"] = 1;
@@ -97,7 +99,8 @@ LLFloaterInspect::LLFloaterInspect(const LLSD& key)
 bool LLFloaterInspect::postBuild()
 {
     mObjectList = getChild<LLScrollListCtrl>("object_list");
-//  childSetAction("button owner",onClickOwnerProfile, this);
+    mObjectList->setDoubleClickCallback(boost::bind(&LLFloaterInspect::doubleClick, this)); // Modificado.
+    //  childSetAction("button owner",onClickOwnerProfile, this);
 //  childSetAction("button creator",onClickCreatorProfile, this);
 //  childSetCommitCallback("object_list", onSelectObject, NULL);
 
@@ -234,10 +237,61 @@ void LLFloaterInspect::onClickOwnerProfile()
         }
 }
 
+// Modificado.
+void LLFloaterInspect::onClickTextureExplorer()
+{
+    LLUUID firstSelected = LLFloaterInspect::getSelectedUUID();
+    if (firstSelected != LLUUID::null)
+    {
+        BOOL                    isAlreadyOpened        = FALSE;
+        FloaterTextureExplorer* floaterTextureExplorer = LLFloaterReg::findTypedInstance<FloaterTextureExplorer>("texture_explorer");
+        if (floaterTextureExplorer)
+        {
+            isAlreadyOpened = TRUE;
+        }
+        else
+        {
+            floaterTextureExplorer = LLFloaterReg::getTypedInstance<FloaterTextureExplorer>("texture_explorer");
+        }
+        if (floaterTextureExplorer)
+        {
+            LLViewerObject* viewerObject = gObjectList.findObject(firstSelected);
+            if (viewerObject)
+            {
+                floaterTextureExplorer->prepareTextures(viewerObject);
+                if (isAlreadyOpened)
+                {
+                    floaterTextureExplorer->refresh();
+                }
+                else
+                {
+                    floaterTextureExplorer->openFloater();
+                }
+                floaterTextureExplorer->setFocus(TRUE);
+            }
+        }
+    }
+}
+
+// Modificado.
+void LLFloaterInspect::doubleClick()
+{ onClickTextureExplorer(); }
+
+// Modificado.
+bool LLFloaterInspect::handleKeyHere(KEY key, MASK mask)
+{
+    if (KEY_RETURN == key)
+    {
+        doubleClick();
+    }
+    return LLFloater::handleKeyHere(key, mask);
+}
+
 void LLFloaterInspect::onSelectObject()
 {
     if(LLFloaterInspect::getSelectedUUID() != LLUUID::null)
     {
+        getChildView("button texture explorer")->setEnabled(true); // Modificado.
         if (!RlvActions::isRlvEnabled())
         {
             getChildView("button owner")->setEnabled(true);
@@ -369,6 +423,7 @@ void LLFloaterInspect::refresh()
     // PoundLife - End
     getChildView("button owner")->setEnabled(false);
     getChildView("button creator")->setEnabled(false);
+    getChildView("button texture explorer")->setEnabled(false); // Modificado.
     LLUUID selected_uuid;
     S32 selected_index = mObjectList->getFirstSelectedIndex();
     if(selected_index > -1)
@@ -477,6 +532,12 @@ void LLFloaterInspect::refresh()
         // or top of the editable chain, for attachments
         if(!(vobj->isRoot() || vobj->isRootEdit()))
         {
+            // Modificado.
+            if (mNoChildren)
+            {
+                continue;
+            }
+            // Fim da modificação.
             row["columns"][0]["value"] = std::string("   ") + obj->mName;
         }
         else

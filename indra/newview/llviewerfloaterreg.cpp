@@ -562,6 +562,21 @@ void LLViewerFloaterReg::registerFloaters()
     LLFloaterReg::add("preview_scriptedit", "floater_live_lsleditor.xml", (LLFloaterBuildFunc)&LLFloaterReg::build<LLLiveLSLEditor>, "preview_script" /*"preview"*/);
     LLFloaterReg::add("preview_sound", "floater_preview_sound.xml", (LLFloaterBuildFunc)&LLFloaterReg::build<LLPreviewSound>/*, "preview"*/);
     LLFloaterReg::add("preview_texture", "floater_preview_texture.xml", (LLFloaterBuildFunc)&LLFloaterReg::build<LLPreviewTexture>/*, "preview"*/);
+    LLFloaterReg::add("texture_explorer",
+                      "floater_texture_explorer.xml",
+                      (LLFloaterBuildFunc)&LLFloaterReg::build<FloaterTextureExplorer> /*, "preview"*/); // Modificado.
+    LLFloaterReg::add("preview_particles",
+                      "floater_preview_particles.xml",
+                      (LLFloaterBuildFunc)&LLFloaterReg::build<FloaterParticlesExplorer> /*, "preview"*/); // Modificado.
+    LLFloaterReg::add("animation_player",
+                      "floater_animation_player.xml",
+                      (LLFloaterBuildFunc)&LLFloaterReg::build<FloaterAnimationPlayer> /*, "preview"*/); // Modificado.
+    LLFloaterReg::add("animation_explorer_other",
+                      "floater_animation_explorer_other.xml",
+                      (LLFloaterBuildFunc)&LLFloaterReg::build<FloaterAnimationExplorer> /*, "preview"*/); // Modificado.
+    LLFloaterReg::add("sound_player",
+                      "floater_sound_player.xml",
+                      (LLFloaterBuildFunc)&LLFloaterReg::build<FloaterSoundPlayer> /*, "preview"*/); // Modificado.
     LLFloaterReg::add("preview_trash", "floater_preview_trash.xml", (LLFloaterBuildFunc)&LLFloaterReg::build<LLFloaterPreviewTrash>);
     LLFloaterReg::add("properties", "floater_inventory_item_properties.xml", (LLFloaterBuildFunc)&LLFloaterReg::build<LLFloaterProperties>); // <FS:Ansariel> Keep legacy properties floater
     LLFloaterReg::add("publish_classified", "floater_publish_classified.xml", (LLFloaterBuildFunc)&LLFloaterReg::build<LLPublishClassifiedFloater>);

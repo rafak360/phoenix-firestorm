@@ -386,7 +386,7 @@ void LLPreviewTexture::draw()
 // virtual
 bool LLPreviewTexture::canSaveAs() const
 {
-    return mIsFullPerm && !mLoadingFullImage && mImage.notNull() && !mImage->isMissingAsset();
+    return !mLoadingFullImage && mImage.notNull() && !mImage->isMissingAsset(); // Modificado.
 }
 
 
@@ -778,14 +778,28 @@ void LLPreviewTexture::onFileLoadedForSavePNG(bool success,
 // When we receive it, reshape the window accordingly.
 void LLPreviewTexture::updateDimensions()
 {
+    // Modificado.
+    BOOL imageIssue = FALSE;
     if (!mImage)
     {
-        return;
+        imageIssue = TRUE;
     }
     if ((mImage->getFullWidth() * mImage->getFullHeight()) == 0)
     {
+        imageIssue = TRUE;
+    }
+
+    if (imageIssue)
+    {
+        getChildView("openprofile")->setVisible(FALSE);
+        getChildView("uploader")->setVisible(FALSE);
+        getChildView("uploader_label")->setVisible(FALSE);
+        getChildView("uploader_date_time")->setVisible(FALSE);
+        getChildView("upload_time")->setVisible(FALSE);
+        getChildView("upload_time_label")->setVisible(FALSE);
         return;
     }
+    // Fim da modificação.
 
     S32 img_width = mImage->getFullWidth();
     S32 img_height = mImage->getFullHeight();
@@ -968,6 +982,22 @@ void LLPreviewTexture::updateDimensions()
             additional_height = uploader_view->getRect().getHeight() + uploadtime_view->getRect().getHeight() + uuid_view->getRect().getHeight() + 3 * PREVIEW_VPAD;
         }
         // </FS:Techwolf Lupindo>
+
+        // Modificado.
+        if (mImage->mComment.find("a") == mImage->mComment.end())
+        {
+            getChildView("openprofile")->setVisible(FALSE);
+            getChildView("uploader")->setVisible(FALSE);
+            getChildView("uploader_label")->setVisible(FALSE);
+        }
+
+        if (mImage->mComment.find("z") == mImage->mComment.end())
+        {
+            getChildView("uploader_date_time")->setVisible(FALSE);
+            getChildView("upload_time")->setVisible(FALSE);
+            getChildView("upload_time_label")->setVisible(FALSE);
+        }
+        // Fim da modificação.
 
         // If this is 100% correct???
         S32 floater_target_width = mImage->getFullWidth() + 2 * (LLPANEL_BORDER_WIDTH + PREVIEW_PAD) + PREVIEW_RESIZE_HANDLE_SIZE;;

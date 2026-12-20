@@ -153,12 +153,16 @@ void AnimationExplorer::startMotion(const LLUUID& motionID)
 bool AnimationExplorer::postBuild()
 {
     mAnimationScrollList = getChild<LLScrollListCtrl>("animation_list");
+    mPlayButton                = getChild<LLButton>("play_btn"); // Modificado.
+    mOpenButton                = getChild<LLButton>("open_btn"); // Modificado.
     mStopButton = getChild<LLButton>("stop_btn");
     mBlacklistButton = getChild<LLButton>("blacklist_btn");
     mStopAndRevokeButton = getChild<LLButton>("stop_and_revoke_btn");
     mNoOwnedAnimationsCheckBox = getChild<LLCheckBoxCtrl>("no_owned_animations_check");
 
     mAnimationScrollList->setCommitCallback(boost::bind(&AnimationExplorer::onSelectAnimation, this));
+    mPlayButton->setCommitCallback(boost::bind(&AnimationExplorer::onPlayPressed, this)); // Modificado.
+    mOpenButton->setCommitCallback(boost::bind(&AnimationExplorer::onOpenPressed, this)); // Modificado.
     mStopButton->setCommitCallback(boost::bind(&AnimationExplorer::onStopPressed, this));
     mBlacklistButton->setCommitCallback(boost::bind(&AnimationExplorer::onBlacklistPressed, this));
     mStopAndRevokeButton->setCommitCallback(boost::bind(&AnimationExplorer::onStopAndRevokePressed, this));
@@ -201,6 +205,102 @@ void AnimationExplorer::onSelectAnimation()
     mCurrentObject = item->getColumn(column)->getValue().asUUID();
 
     startMotion(mCurrentAnimationID);
+}
+
+// Modificado.
+void AnimationExplorer::onPlayPressed()
+{
+    if (mCurrentAnimationID.notNull())
+    {
+        gAgent.sendAnimationRequest(mCurrentAnimationID, ANIM_REQUEST_START);
+    }
+}
+
+// Modificado.
+#include "llinventorybridge.h"
+void AnimationExplorer::onOpenPressed()
+{
+    if (mCurrentAnimationID.notNull())
+    {
+        LLScrollListItem* item = mAnimationScrollList->getFirstSelected();
+        if (item)
+        {
+            S32         column        = mAnimationScrollList->getColumn("played_by")->mIndex;
+            std::string playedBy      = item->getColumn(column)->getValue().asString();
+            std::string animationName = stripDisplayName(playedBy) + " (" + mCurrentAnimationID.asString() + ")";
+
+            std::string localAnimationFolderName = "Temp.(Do NOT modify its content)";
+
+            LLUUID animationFolderID      = gInventory.findCategoryUUIDForType(LLFolderType::FT_ANIMATION);
+            LLUUID localAnimationFolderID = gInventory.findSubCategoryByName(localAnimationFolderName, animationFolderID);
+
+            if (localAnimationFolderID == LLUUID::null)
+            {
+                gInventory.createNewCategory(animationFolderID, LLFolderType::FT_ANIMATION, localAnimationFolderName,
+                                             [=](const LLUUID& newFolderId) { createLocalAnimation(newFolderId, animationName); });
+            }
+            else
+            {
+                createLocalAnimation(localAnimationFolderID, animationName);
+            }
+        }
+    }
+}
+
+// Modificado.
+#include "llinventorydefines.h"
+void AnimationExplorer::createLocalAnimation(const LLUUID& folderId, const std::string& animationName)
+{
+    // ***IMPORTANT*** Do NOT set a parent_uuid nor custom permissions below
+    // otherwise it will make the local animation disappear eventually.
+    LLPointer<LLViewerInventoryItem> viewerInventoryItem = new LLViewerInventoryItem(mCurrentAnimationID,
+                                                                                     LLUUID::null,
+                                                                                     LLPermissions::DEFAULT,
+                                                                                     mCurrentAnimationID,
+                                                                                     LLAssetType::EType::AT_ANIMATION,
+                                                                                     LLInventoryType::EType::IT_ANIMATION,
+                                                                                     animationName,
+                                                                                     mCurrentAnimationID.asString(),
+                                                                                     LLSaleInfo::DEFAULT,
+                                                                                     LLInventoryItemFlags::II_FLAGS_NONE,
+                                                                                     time_corrected());
+    gInventory.addLocalItem(viewerInventoryItem, folderId);
+    LLInventoryPanel::openInventoryPanelAndSetSelection(true, mCurrentAnimationID, true);
+    // Note that LLInventoryPanel::openInventoryPanelAndSetSelection() will NOT open the animation
+    // so creating a bridge is necessary.
+    auto                         inventoryPanel  = LLInventoryPanel::getActiveInventoryPanel();
+    auto                         rootFolder      = inventoryPanel->getRootFolder();
+    LLPointer<LLAnimationBridge> animationBridge = new LLAnimationBridge(inventoryPanel, rootFolder, mCurrentAnimationID);
+    animationBridge->openItem();
+}
+
+// Modificado.
+// Since animation name supports ASCII only, the display name may contain unicode/utf8, so remove it and leave username only.
+std::string AnimationExplorer::stripDisplayName(const std::string& fullAvatarName)
+{
+    // Check if the string ends with a closing parenthesis.
+    if (fullAvatarName.empty() || fullAvatarName.back() != ')')
+    {
+        return fullAvatarName; // Return the original string if there is no closing parenthesis.
+    }
+
+    // Find the position of the last opening parenthesis.
+    size_t lastOpen = fullAvatarName.find_last_of('(');
+
+    // If no opening parenthesis is found, return the original string.
+    if (lastOpen == std::string::npos)
+    {
+        return fullAvatarName;
+    }
+
+    // Check if there is a matching opening parenthesis for the closing parenthesis.
+    if (lastOpen < fullAvatarName.size() - 1 && fullAvatarName[lastOpen] == '(')
+    {
+        // Return the content inside the parentheses (excluding '(' and ')').
+        return fullAvatarName.substr(lastOpen + 1, fullAvatarName.size() - lastOpen - 2);
+    }
+
+    return fullAvatarName; // Return the original string if no valid parentheses are found.
 }
 
 void AnimationExplorer::onStopPressed()

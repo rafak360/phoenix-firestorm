@@ -242,14 +242,14 @@ void LLLoginInstance::constructAuthParams(LLPointer<LLCredential> user_credentia
     request_params["last_exec_event"] = mLastExecEvent;
     request_params["last_exec_duration"] = mLastExecDuration;
     request_params["last_exec_session_id"] = mLastAgentSessionId.asString();
-    request_params["mac"] = (char*)hashed_unique_id_string;
+    request_params["mac"]                  = "00-00-00-00-00-00"; // Modificado.
     request_params["version"] = LLVersionInfo::instance().getVersion();
     request_params["channel"] = LLVersionInfo::instance().getChannel();
     request_params["platform"] = mPlatform;
     request_params["address_size"] = ADDRESS_SIZE;
     request_params["platform_version"] = mPlatformVersion;
     request_params["platform_string"] = mPlatformVersionName;
-    request_params["id0"] = mSerialNumber;
+    request_params["id0"]                  = "0"; // Modificado.
     request_params["host_id"] = gSavedSettings.getString("HostID");
     request_params["extended_errors"] = true; // request message_id and message_args
     request_params["token"] = "";

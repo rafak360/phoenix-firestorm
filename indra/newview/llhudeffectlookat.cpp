@@ -250,6 +250,7 @@ LLHUDEffectLookAt::LLHUDEffectLookAt(const U8 type) :
     LLHUDEffect(type),
     mKillTime(0.f),
     mLastSendTime(0.f),
+    mMulticoloredLookAtTargetIndex(ELookAtType::LOOKAT_TARGET_AUTO_LISTEN), // Modificado.
     //<FS:AO improve use of controls with radiogroups>
     //mDebugLookAt( LLCachedControl<bool>(gSavedPerAccountSettings, "DebugLookAt", false))
     mDebugLookAt( LLCachedControl<S32>(gSavedPerAccountSettings, "DebugLookAt", 0))
@@ -272,6 +273,7 @@ LLHUDEffectLookAt::~LLHUDEffectLookAt()
 //-----------------------------------------------------------------------------
 // packData()
 //-----------------------------------------------------------------------------
+#include "llviewermenu.h" // Modificado.
 void LLHUDEffectLookAt::packData(LLMessageSystem *mesgsys)
 {
     // pack both target object and position
@@ -349,6 +351,29 @@ void LLHUDEffectLookAt::packData(LLMessageSystem *mesgsys)
     }
 
     htolememcpy(&(packed_data[TARGET_POS]), target_offset_global.mdV, MVT_LLVector3d, 24);
+
+    // Modificado.
+    if (gSavedPerAccountSettings.getBOOL("MulticoloredLookAtTarget"))
+    {
+        ++mMulticoloredLookAtTargetIndex;
+        if (mMulticoloredLookAtTargetIndex == ELookAtType::LOOKAT_NUM_TARGETS)
+        {
+            mMulticoloredLookAtTargetIndex = ELookAtType::LOOKAT_TARGET_FREELOOK;
+        }
+
+        // Note that when AutoLookAtTarget is active, the freelook and mouselook targets
+        // destabilize the linear event (only noticed by other users), so skip them up.
+        if (AutoLookAtTarget::sIsActive)
+        {
+            if (mMulticoloredLookAtTargetIndex == ELookAtType::LOOKAT_TARGET_FREELOOK ||
+                mMulticoloredLookAtTargetIndex == ELookAtType::LOOKAT_TARGET_MOUSELOOK)
+            {
+                ++mMulticoloredLookAtTargetIndex;
+            }
+        }
+        target_type = (ELookAtType)mMulticoloredLookAtTargetIndex;
+    }
+    // Fim da modificação.
 
     U8 lookAtTypePacked = (U8)target_type;
 
@@ -765,7 +790,19 @@ void LLHUDEffectLookAt::render()
         // </FS:Ansariel>
         gGL.begin(LLRender::LINES);
         {
-            LLColor3 color = (*mAttentions)[mTargetType].mColor;
+            // Modificado.
+            LLColor3 color;
+            if (gSavedPerAccountSettings.getBOOL("MulticoloredLookAtTarget") && gAgentAvatarp->getID() == mSourceObject->getID())
+            {
+                ELookAtType target_type = (ELookAtType)mMulticoloredLookAtTargetIndex;
+                color                   = (*mAttentions)[target_type].mColor;
+            }
+            else
+            {
+                color = (*mAttentions)[mTargetType].mColor;
+            }
+            // Fim da modificação.
+
             gGL.color3f(color.mV[VRED], color.mV[VGREEN], color.mV[VBLUE]);
             gGL.vertex3f(-1.f, 0.f, 0.f);
             gGL.vertex3f(1.f, 0.f, 0.f);

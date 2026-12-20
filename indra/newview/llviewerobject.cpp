@@ -7284,18 +7284,9 @@ bool LLViewerObject::permModify() const
 {
     if (isRootEdit())
     {
-#ifdef HACKED_GODLIKE_VIEWER
-        return true;
-#else
-# ifdef TOGGLE_HACKED_GODLIKE_VIEWER
-        if (LLGridManager::getInstance()->isInSLBeta()
-            && (gAgent.getGodLevel() >= GOD_MAINTENANCE))
-    {
-            return true;
-    }
-# endif
-        return flagObjectModify();
-#endif
+        // Modificado.
+        return TRUE;
+        // Fim da modificação.
     }
     else
     {

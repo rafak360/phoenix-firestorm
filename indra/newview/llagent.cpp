@@ -563,6 +563,23 @@ void LLAgent::init()
 {
     mMoveTimer.start();
 
+        // Modificado.
+    gSavedPerAccountSettings.declareBOOL("DoNotSendTypingIndicator", false, "Declared in code.", LLControlVariable::PERSIST_NONDFT);
+    gSavedPerAccountSettings.declareBOOL("MulticoloredLookAtTarget", false, "Declared in code.", LLControlVariable::PERSIST_NONDFT);
+    gSavedPerAccountSettings.declareBOOL("EnterGodMode", false, "Declared in code.", LLControlVariable::PERSIST_NONDFT);
+    // Local AO (ghost animations).
+    gSavedPerAccountSettings.declareLLSD("LocalAO", LLSD(), "Declared in code.", LLControlVariable::ePersist::PERSIST_NONDFT);
+    // ChatGPT.
+    gSavedPerAccountSettings.declareString("chat_bot_model_name", "gpt-4o-mini", "Declared in code.", LLControlVariable::PERSIST_NONDFT);
+    gSavedPerAccountSettings.declareString("chat_bot_models_role", "You are a helpful assistant.", "Declared in code.",
+                                           LLControlVariable::PERSIST_NONDFT);
+    gSavedPerAccountSettings.declareF32("chat_bot_temperature", 1.0f, "Declared in code.", LLControlVariable::PERSIST_NONDFT);
+    gSavedPerAccountSettings.declareF32("chat_bot_freq_penalty", 0.0f, "Declared in code.", LLControlVariable::PERSIST_NONDFT);
+    gSavedPerAccountSettings.declareF32("chat_bot_presence_penalty", 0.0f, "Declared in code.", LLControlVariable::PERSIST_NONDFT);
+    gSavedPerAccountSettings.declareU32("chat_bot_max_completion_tokens", 2048, "Declared in code.", LLControlVariable::PERSIST_NONDFT);
+    gSavedPerAccountSettings.declareU32("chat_bot_max_history", 10, "Declared in code.", LLControlVariable::PERSIST_NONDFT);
+    // Fim da modificação.
+
     gSavedSettings.declareBOOL("SlowMotionAnimation", false, "Declared in code", LLControlVariable::PERSIST_NO);
     gSavedSettings.getControl("SlowMotionAnimation")->getSignal()->connect(boost::bind(&handleSlowMotionAnimation, _2));
 
@@ -585,6 +602,13 @@ void LLAgent::init()
     gSavedSettings.getControl("FSIgnoreFinishAnimation")->getSignal()->connect(boost::bind(&LLAgent::updateIgnorePrejump, this, _2));
     mAlwaysFly = gSavedSettings.getBOOL("FSAlwaysFly");
     gSavedSettings.getControl("FSAlwaysFly")->getSignal()->connect(boost::bind(&LLAgent::updateFSAlwaysFly, this, _2));
+    // Modificado.
+    if (gSavedPerAccountSettings.getBOOL("EnterGodMode"))
+    {
+        gHackGodmode = TRUE;
+        set_god_level(GOD_MAINTENANCE);
+    }
+    // Fim da modificação.
     selectAutorespond(gSavedPerAccountSettings.getBOOL("FSAutorespondMode"));
     selectAutorespondNonFriends(gSavedPerAccountSettings.getBOOL("FSAutorespondNonFriendsMode"));
     selectRejectTeleportOffers(gSavedPerAccountSettings.getBOOL("FSRejectTeleportOffersMode")); // <FS:PP> FIRE-1245: Option to block/reject teleport offers
@@ -2639,6 +2663,12 @@ bool LLAgent::needsRenderHead()
 void LLAgent::startTyping()
 {
 // [RLVa:KB] - @redirchat
+    // Modificado.
+    if (gSavedPerAccountSettings.getBOOL("DoNotSendTypingIndicator") || !RlvActions::canSendTypingStart())
+    {
+        return;
+    }
+    // Fim da modificação.
     if (!RlvActions::canSendTypingStart())
     {
         return;

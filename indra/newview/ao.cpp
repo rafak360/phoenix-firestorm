@@ -49,8 +49,9 @@
 
 #include <functional>
 
-FloaterAO::FloaterAO(const LLSD& key)
-:   LLTransientDockableFloater(nullptr, true, key), LLEventTimer(10.f),
+FloaterAO::FloaterAO(const LLSD& key) :
+    LLTransientDockableFloater(nullptr, true, key),
+    LLEventTimer(10.f),
     mSetList(0),
     mSelectedSet(0),
     mSelectedState(0),
@@ -66,9 +67,7 @@ FloaterAO::FloaterAO(const LLSD& key)
     mDropZoneHovered(false),
     mRebuildPending(false),
     mCurrentTrack(0)
-{
-    mEventTimer.stop();
-}
+{ mEventTimer.stop(); }
 
 FloaterAO::~FloaterAO()
 {
@@ -149,7 +148,7 @@ void FloaterAO::updateAnimationList()
     for (auto index = 0; index < mSelectedSet->mStateNames.size(); ++index)
     {
         const std::string& stateName = mSelectedSet->mStateNames[index];
-        AOSet::AOState* state = mSelectedSet->getStateByName(stateName);
+        AOSet::AOState*    state     = mSelectedSet->getStateByName(stateName);
         mStateSelector->add(stateName, state, ADD_BOTTOM, true);
     }
 
@@ -171,7 +170,7 @@ void FloaterAO::updateList()
 {
     mReloadButton->setEnabled(true);
     mImportRunning = false;
-    mSelectedSet = nullptr;
+    mSelectedSet   = nullptr;
     mSelectedState = nullptr;
 
     // Lambda provides simple Alpha sorting, note this is case sensitive.
@@ -231,7 +230,7 @@ void FloaterAO::updateList()
         if (setName.compare(currentSetName) == 0)
         {
             selected_index = index;
-            mSelectedSet = AOEngine::instance().selectSetByName(currentSetName);
+            mSelectedSet   = AOEngine::instance().selectSetByName(currentSetName);
             updateSetParameters();
             updateAnimationList();
         }
@@ -248,9 +247,7 @@ void FloaterAO::updateList()
 }
 
 LLSD FloaterAO::encodeRowValue(const RowInfo& info)
-{
-    return LLSD(llformat("%s|%d|%d", info.mKind.c_str(), info.mIndex, info.mMember));
-}
+{ return LLSD(llformat("%s|%d|%d", info.mKind.c_str(), info.mIndex, info.mMember)); }
 
 bool FloaterAO::getRowInfo(LLScrollListItem* item, RowInfo& info) const
 {
@@ -274,18 +271,19 @@ bool FloaterAO::getRowInfo(LLScrollListItem* item, RowInfo& info) const
     return true;
 }
 
-LLScrollListItem* FloaterAO::addRow(LLScrollListCtrl* list, const std::string& icon, const std::string& name, const RowInfo& info, const std::string& tooltip, bool indented, bool bold)
+LLScrollListItem* FloaterAO::addRow(LLScrollListCtrl* list, const std::string& icon, const std::string& name, const RowInfo& info,
+                                    const std::string& tooltip, bool indented, bool bold)
 {
     LLSD row;
     row["value"] = encodeRowValue(info);
 
     row["columns"][0]["column"] = "icon";
-    row["columns"][0]["type"] = "icon";
-    row["columns"][0]["value"] = icon;
+    row["columns"][0]["type"]   = "icon";
+    row["columns"][0]["value"]  = icon;
 
     row["columns"][1]["column"] = "animation_name";
-    row["columns"][1]["type"] = "text";
-    row["columns"][1]["value"] = indented ? "      " + name : name;
+    row["columns"][1]["type"]   = "text";
+    row["columns"][1]["value"]  = indented ? "      " + name : name;
 
     LLScrollListItem* item = list->addElement(row);
     if (item)
@@ -346,58 +344,59 @@ void FloaterAO::requestListRebuild()
     {
         return;
     }
-    mRebuildPending = true;
+    mRebuildPending            = true;
     LLHandle<LLFloater> handle = getHandle();
-    doOnIdleOneTime([handle]()
-    {
-        if (FloaterAO* self = dynamic_cast<FloaterAO*>(handle.get()))
+    doOnIdleOneTime(
+        [handle]()
         {
-            self->mRebuildPending = false;
-            self->rebuildAnimationList();
-        }
-    });
+            if (FloaterAO* self = dynamic_cast<FloaterAO*>(handle.get()))
+            {
+                self->mRebuildPending = false;
+                self->rebuildAnimationList();
+            }
+        });
 }
 
 bool FloaterAO::postBuild()
 {
-    LLPanel* aoPanel = getChild<LLPanel>("animation_overrider_outer_panel");
-    mMainInterfacePanel = aoPanel->getChild<LLPanel>("animation_overrider_panel");
+    LLPanel* aoPanel     = getChild<LLPanel>("animation_overrider_outer_panel");
+    mMainInterfacePanel  = aoPanel->getChild<LLPanel>("animation_overrider_panel");
     mSmallInterfacePanel = aoPanel->getChild<LLPanel>("animation_overrider_panel_small");
-    mReloadCoverPanel = aoPanel->getChild<LLPanel>("ao_reload_cover");
+    mReloadCoverPanel    = aoPanel->getChild<LLPanel>("ao_reload_cover");
 
-    mSetSelector = mMainInterfacePanel->getChild<LLComboBox>("ao_set_selection_combo");
-    mActivateSetButton = mMainInterfacePanel->getChild<LLButton>("ao_activate");
-    mAddButton = mMainInterfacePanel->getChild<LLMenuButton>("ao_add");
-    mRemoveButton = mMainInterfacePanel->getChild<LLButton>("ao_remove");
-    mDefaultCheckBox = mMainInterfacePanel->getChild<LLCheckBoxCtrl>("ao_default");
-    mOverrideSitsCheckBox = mMainInterfacePanel->getChild<LLCheckBoxCtrl>("ao_sit_override");
-    mSmartCheckBox = mMainInterfacePanel->getChild<LLCheckBoxCtrl>("ao_smart");
+    mSetSelector              = mMainInterfacePanel->getChild<LLComboBox>("ao_set_selection_combo");
+    mActivateSetButton        = mMainInterfacePanel->getChild<LLButton>("ao_activate");
+    mAddButton                = mMainInterfacePanel->getChild<LLMenuButton>("ao_add");
+    mRemoveButton             = mMainInterfacePanel->getChild<LLButton>("ao_remove");
+    mDefaultCheckBox          = mMainInterfacePanel->getChild<LLCheckBoxCtrl>("ao_default");
+    mOverrideSitsCheckBox     = mMainInterfacePanel->getChild<LLCheckBoxCtrl>("ao_sit_override");
+    mSmartCheckBox            = mMainInterfacePanel->getChild<LLCheckBoxCtrl>("ao_smart");
     mDisableMouselookCheckBox = mMainInterfacePanel->getChild<LLCheckBoxCtrl>("ao_disable_stands_in_mouselook");
 
-    mStateSelector = mMainInterfacePanel->getChild<LLComboBox>("ao_state_selection_combo");
-    mAnimationList = mMainInterfacePanel->getChild<LLScrollListCtrl>("ao_state_animation_list");
-    mMoveUpButton = mMainInterfacePanel->getChild<LLButton>("ao_move_up");
-    mMoveDownButton = mMainInterfacePanel->getChild<LLButton>("ao_move_down");
-    mRenameButton = mMainInterfacePanel->getChild<LLButton>("ao_rename");
-    mTrashButton = mMainInterfacePanel->getChild<LLButton>("ao_trash");
-    mCycleCheckBox = mMainInterfacePanel->getChild<LLCheckBoxCtrl>("ao_cycle");
-    mRandomizeCheckBox = mMainInterfacePanel->getChild<LLCheckBoxCtrl>("ao_randomize");
+    mStateSelector      = mMainInterfacePanel->getChild<LLComboBox>("ao_state_selection_combo");
+    mAnimationList      = mMainInterfacePanel->getChild<LLScrollListCtrl>("ao_state_animation_list");
+    mMoveUpButton       = mMainInterfacePanel->getChild<LLButton>("ao_move_up");
+    mMoveDownButton     = mMainInterfacePanel->getChild<LLButton>("ao_move_down");
+    mRenameButton       = mMainInterfacePanel->getChild<LLButton>("ao_rename");
+    mTrashButton        = mMainInterfacePanel->getChild<LLButton>("ao_trash");
+    mCycleCheckBox      = mMainInterfacePanel->getChild<LLCheckBoxCtrl>("ao_cycle");
+    mRandomizeCheckBox  = mMainInterfacePanel->getChild<LLCheckBoxCtrl>("ao_randomize");
     mCycleTimeTextLabel = mMainInterfacePanel->getChild<LLTextBox>("ao_cycle_time_seconds_label");
-    mCycleTimeSpinner = mMainInterfacePanel->getChild<LLSpinCtrl>("ao_cycle_time");
+    mCycleTimeSpinner   = mMainInterfacePanel->getChild<LLSpinCtrl>("ao_cycle_time");
 
-    mTrackSelector = mMainInterfacePanel->getChild<LLComboBox>("ao_track_selection_combo");
+    mTrackSelector  = mMainInterfacePanel->getChild<LLComboBox>("ao_track_selection_combo");
     mTrackAddButton = mMainInterfacePanel->getChild<LLButton>("ao_track_add");
-    mDropZonePanel = mMainInterfacePanel->getChild<LLPanel>("ao_drop_zone_panel");
+    mDropZonePanel  = mMainInterfacePanel->getChild<LLPanel>("ao_drop_zone_panel");
 
-    mReloadButton = mMainInterfacePanel->getChild<LLButton>("ao_reload");
+    mReloadButton   = mMainInterfacePanel->getChild<LLButton>("ao_reload");
     mPreviousButton = mMainInterfacePanel->getChild<LLButton>("ao_previous");
-    mNextButton = mMainInterfacePanel->getChild<LLButton>("ao_next");
-    mLessButton = mMainInterfacePanel->getChild<LLButton>("ao_less");
+    mNextButton     = mMainInterfacePanel->getChild<LLButton>("ao_next");
+    mLessButton     = mMainInterfacePanel->getChild<LLButton>("ao_less");
 
-    mSetSelectorSmall = mSmallInterfacePanel->getChild<LLComboBox>("ao_set_selection_combo_small");
-    mMoreButton = mSmallInterfacePanel->getChild<LLButton>("ao_more");
-    mPreviousButtonSmall = mSmallInterfacePanel->getChild<LLButton>("ao_previous_small");
-    mNextButtonSmall = mSmallInterfacePanel->getChild<LLButton>("ao_next_small");
+    mSetSelectorSmall          = mSmallInterfacePanel->getChild<LLComboBox>("ao_set_selection_combo_small");
+    mMoreButton                = mSmallInterfacePanel->getChild<LLButton>("ao_more");
+    mPreviousButtonSmall       = mSmallInterfacePanel->getChild<LLButton>("ao_previous_small");
+    mNextButtonSmall           = mSmallInterfacePanel->getChild<LLButton>("ao_next_small");
     mOverrideSitsCheckBoxSmall = mSmallInterfacePanel->getChild<LLCheckBoxCtrl>("ao_sit_override_small");
 
     mSetSelector->setCommitCallback(boost::bind(&FloaterAO::onSelectSet, this));
@@ -505,9 +504,7 @@ void FloaterAO::enableStateControls(bool enable)
 }
 
 void FloaterAO::onOpen(const LLSD& key)
-{
-    UtilityBar::instance().setAOInterfaceButtonExpanded(true);
-}
+{ UtilityBar::instance().setAOInterfaceButtonExpanded(true); }
 
 void FloaterAO::onClose(bool app_quitting)
 {
@@ -515,6 +512,46 @@ void FloaterAO::onClose(bool app_quitting)
     {
         UtilityBar::instance().setAOInterfaceButtonExpanded(false);
     }
+    // Modificado.
+    // In order to store the animations in the user order.
+    else
+    {
+        auto localAOcontrol = gSavedPerAccountSettings.getControl("LocalAO");
+        if (localAOcontrol)
+        {
+            auto localAOcontrolValues = localAOcontrol->getValue();
+            for (const auto& set : mSetList)
+            {
+                LLSD setValues;
+                for (const auto& stateName : set->mStateNames)
+                {
+                    auto state = set->getStateByName(stateName);
+                    LLSD stateValues;
+                    // Only the single animations are stored here, groups and tracks are folders in the AO inventory folder.
+                    for (auto const& step : state->mSteps)
+                    {
+                        if (step.mIsGroup || step.mMembers.empty())
+                        {
+                            continue;
+                        }
+                        auto const& animation = step.mMembers.front();
+                        LLSD        stateValue;
+                        stateValue["name"]         = animation.mName;
+                        stateValue["asset_id"]     = animation.mAssetUUID;
+                        stateValue["inventory_id"] = animation.mInventoryUUID;
+                        stateValue["original_id"]  = animation.mOriginalUUID;
+                        stateValue["sort_order"]   = step.mSortOrder;
+                        stateValues.append(stateValue);
+                    }
+                    setValues[stateName]          = stateValues;
+                    auto setName                  = set->getName();
+                    localAOcontrolValues[setName] = setValues;
+                }
+            }
+            localAOcontrol->set(localAOcontrolValues);
+        }
+    }
+    // Fim da modificação.
 }
 
 void FloaterAO::onSelectSet()
@@ -567,12 +604,30 @@ void FloaterAO::onRenameSet()
 
     if (!name.empty())
     {
-        if (
-            LLTextValidate::validateASCIIPrintableNoPipe.validate(new_set_name.getWString()) && // only allow ASCII
-            name.find_first_of(":|") == std::string::npos)                              // don't allow : or |
+        if (LLTextValidate::validateASCIIPrintableNoPipe.validate(new_set_name.getWString()) && // only allow ASCII
+            name.find_first_of(":|") == std::string::npos)                                      // don't allow : or |
         {
+            auto previousSetName = mSelectedSet->getName(); // Modificado.
             if (AOEngine::instance().renameSet(mSelectedSet, name))
             {
+                // Modificado.
+                auto localAOcontrol = gSavedPerAccountSettings.getControl("LocalAO");
+                if (localAOcontrol)
+                {
+                    LLSD localAOcontrolValues = localAOcontrol->getValue();
+                    if (localAOcontrolValues.has(previousSetName))
+                    {
+                        LLSD previousSetValues     = localAOcontrolValues[previousSetName];
+                        localAOcontrolValues[name] = previousSetValues;
+                        localAOcontrolValues.erase(previousSetName);
+                    }
+                    else
+                    {
+                        localAOcontrolValues[name] = LLSD();
+                    }
+                    localAOcontrol->set(localAOcontrolValues);
+                }
+                // Fim da modificação.
                 reloading(true);
                 return;
             }
@@ -598,7 +653,7 @@ void FloaterAO::onClickActivate()
 
 void FloaterAO::rebuildAnimationList()
 {
-    S32 scrollPos = mAnimationList->getScrollPos();
+    S32  scrollPos = mAnimationList->getScrollPos();
     LLSD selectedValue;
     if (LLScrollListItem* selected = mAnimationList->getFirstSelected())
     {
@@ -626,12 +681,13 @@ void FloaterAO::rebuildAnimationList()
             mAnimationList->setCommentText(getString("ao_no_track_animations"));
             for (S32 memberIndex = 0; memberIndex < (S32)track.mAnimations.size(); ++memberIndex)
             {
-                bool isPlaying = track.mCurrentAnimationID.notNull() && ((S32)track.mCurrentAnimation == memberIndex);
+                bool    isPlaying = track.mCurrentAnimationID.notNull() && ((S32)track.mCurrentAnimation == memberIndex);
                 RowInfo info;
-                info.mKind = "trackmember";
-                info.mIndex = mCurrentTrack - 1;
-                info.mMember = memberIndex;
-                LLScrollListItem* item = addRow(mAnimationList, isPlaying ? "FSAO_Animation_Playing" : "FSAO_Animation_Stopped", track.mAnimations[memberIndex].mName, info, "", false, isPlaying);
+                info.mKind             = "trackmember";
+                info.mIndex            = mCurrentTrack - 1;
+                info.mMember           = memberIndex;
+                LLScrollListItem* item = addRow(mAnimationList, isPlaying ? "FSAO_Animation_Playing" : "FSAO_Animation_Stopped",
+                                                track.mAnimations[memberIndex].mName, info, "", false, isPlaying);
                 if (isPlaying)
                 {
                     mCurrentBoldItem = item;
@@ -652,12 +708,13 @@ void FloaterAO::rebuildAnimationList()
         }
     }
 
-    bool stateIsActive = !mSelectedState->mCurrentAnimationIDs.empty() && (mSelectedState->mRemapID.isNull() || mSelectedSet->getMotion() == mSelectedState->mRemapID);
+    bool stateIsActive = !mSelectedState->mCurrentAnimationIDs.empty() &&
+                         (mSelectedState->mRemapID.isNull() || mSelectedSet->getMotion() == mSelectedState->mRemapID);
 
     for (S32 index = 0; index < (S32)mSelectedState->mSteps.size(); ++index)
     {
-        const AOSet::AOAnimationStep& step = mSelectedState->mSteps[index];
-        bool isPlaying = stateIsActive && ((S32)mSelectedState->mCurrentAnimation == index);
+        const AOSet::AOAnimationStep& step      = mSelectedState->mSteps[index];
+        bool                          isPlaying = stateIsActive && ((S32)mSelectedState->mCurrentAnimation == index);
 
         if (step.mIsGroup)
         {
@@ -674,10 +731,11 @@ void FloaterAO::rebuildAnimationList()
             }
 
             RowInfo info;
-            info.mKind = "group";
+            info.mKind  = "group";
             info.mIndex = index;
 
-            LLScrollListItem* item = addRow(mAnimationList, isPlaying ? "FSAO_Animation_Playing" : (expanded ? "Inv_FolderOpen" : "Inv_FolderClosed"),
+            LLScrollListItem* item = addRow(
+                mAnimationList, isPlaying ? "FSAO_Animation_Playing" : (expanded ? "Inv_FolderOpen" : "Inv_FolderClosed"),
                 (expanded ? "[-] " : "[+] ") + step.mName, info, getString("ao_group_tooltip") + " " + memberNames, false, isPlaying);
 
             if (isPlaying)
@@ -690,20 +748,22 @@ void FloaterAO::rebuildAnimationList()
                 for (S32 memberIndex = 0; memberIndex < (S32)step.mMembers.size(); ++memberIndex)
                 {
                     RowInfo memberInfo;
-                    memberInfo.mKind = "member";
-                    memberInfo.mIndex = index;
+                    memberInfo.mKind   = "member";
+                    memberInfo.mIndex  = index;
                     memberInfo.mMember = memberIndex;
-                    addRow(mAnimationList, isPlaying ? "FSAO_Animation_Playing" : "FSAO_Animation_Stopped", step.mMembers[memberIndex].mName, memberInfo, getString("ao_member_tooltip"), true, isPlaying);
+                    addRow(mAnimationList, isPlaying ? "FSAO_Animation_Playing" : "FSAO_Animation_Stopped",
+                           step.mMembers[memberIndex].mName, memberInfo, getString("ao_member_tooltip"), true, isPlaying);
                 }
             }
         }
         else
         {
             RowInfo info;
-            info.mKind = "single";
+            info.mKind  = "single";
             info.mIndex = index;
 
-            LLScrollListItem* item = addRow(mAnimationList, isPlaying ? "FSAO_Animation_Playing" : "FSAO_Animation_Stopped", step.mName, info, "", false, isPlaying);
+            LLScrollListItem* item = addRow(mAnimationList, isPlaying ? "FSAO_Animation_Playing" : "FSAO_Animation_Stopped", step.mName,
+                                            info, "", false, isPlaying);
 
             if (isPlaying)
             {
@@ -789,7 +849,7 @@ void FloaterAO::onSelectState()
     if (mLastSelectedStateName != stateKey)
     {
         mLastSelectedStateName = stateKey;
-        mCurrentTrack = 0;
+        mCurrentTrack          = 0;
     }
 
     rebuildTrackSelector();
@@ -803,7 +863,7 @@ void FloaterAO::onClickReload()
 {
     reloading(true);
 
-    mSelectedSet = nullptr;
+    mSelectedSet   = nullptr;
     mSelectedState = nullptr;
 
     AOEngine::instance().reload(false);
@@ -856,8 +916,8 @@ void FloaterAO::onAddSet(bool clone)
 bool FloaterAO::newSetCallback(const LLSD& notification, const LLSD& response)
 {
     std::string newSetName = response["message"].asString();
-    S32 option = LLNotificationsUtil::getSelectedOption(notification, response);
-    bool clone = notification["payload"]["clone"].asBoolean();
+    S32         option     = LLNotificationsUtil::getSelectedOption(notification, response);
+    bool        clone      = notification["payload"]["clone"].asBoolean();
 
     LLStringUtil::trim(newSetName);
 
@@ -867,9 +927,8 @@ bool FloaterAO::newSetCallback(const LLSD& notification, const LLSD& response)
     {
         return false;
     }
-    if (
-        !LLTextValidate::validateASCIIPrintableNoPipe.validate(new_set_name.getWString()) ||        // only allow ASCII
-        newSetName.find_first_of(":|") != std::string::npos)                            // don't allow : or |
+    if (!LLTextValidate::validateASCIIPrintableNoPipe.validate(new_set_name.getWString()) || // only allow ASCII
+        newSetName.find_first_of(":|") != std::string::npos)                                 // don't allow : or |
     {
         LLSD args;
         args["AO_SET_NAME"] = newSetName;
@@ -894,10 +953,7 @@ bool FloaterAO::newSetCallback(const LLSD& notification, const LLSD& response)
         }
         else
         {
-            AOEngine::instance().addSet(newSetName, [this](const LLUUID& new_cat_id)
-            {
-                reloading(true);
-            });
+            AOEngine::instance().addSet(newSetName, [this](const LLUUID& new_cat_id) { reloading(true); });
         }
     }
     return false;
@@ -919,10 +975,23 @@ bool FloaterAO::removeSetCallback(const LLSD& notification, const LLSD& response
 {
     S32 option = LLNotificationsUtil::getSelectedOption(notification, response);
 
-    if (option ==0)
+    if (option == 0)
     {
         if (AOEngine::instance().removeSet(mSelectedSet))
         {
+            // Modificado.
+            auto localAOcontrol = gSavedPerAccountSettings.getControl("LocalAO");
+            if (localAOcontrol)
+            {
+                LLSD localAOcontrolValues = localAOcontrol->getValue();
+                auto setName              = mSelectedSet->getName();
+                if (localAOcontrolValues.has(setName))
+                {
+                    localAOcontrolValues.erase(setName);
+                }
+                localAOcontrol->set(localAOcontrolValues);
+            }
+            // Fim da modificação.
             reloading(true);
             // to prevent snapping back to deleted set
             mSetSelector->removeall();
@@ -964,9 +1033,7 @@ void FloaterAO::onCheckOverrideSitsSmall()
 }
 
 void FloaterAO::updateSmart()
-{
-    mSmartCheckBox->setEnabled(mOverrideSitsCheckBox->getValue());
-}
+{ mSmartCheckBox->setEnabled(mOverrideSitsCheckBox->getValue()); }
 
 void FloaterAO::onCheckSmart()
 {
@@ -990,7 +1057,7 @@ void FloaterAO::onChangeAnimationSelection()
     LL_DEBUGS("AOEngine") << "Selection count: " << list.size() << LL_ENDL;
 
     bool resortEnable = false;
-    bool trashEnable = false;
+    bool trashEnable  = false;
     bool renameEnable = false;
 
     std::string selectedRowValue;
@@ -999,7 +1066,7 @@ void FloaterAO::onChangeAnimationSelection()
         selectedRowValue = list[0]->getValue().asString();
     }
     bool selectionTransition = (selectedRowValue != mLastSelectedRowValue);
-    mLastSelectedRowValue = selectedRowValue;
+    mLastSelectedRowValue    = selectedRowValue;
 
     // Linden Lab bug: scroll lists still select the first item when you click on them, even when they are disabled.
     // The control does not memorize it's enabled/disabled state, so mAnimationList->mEnabled() doesn't seem to work.
@@ -1019,7 +1086,8 @@ void FloaterAO::onChangeAnimationSelection()
             if (mSelectedState && getRowInfo(list[0], info) && info.mKind == "group")
             {
                 renameEnable = true;
-                if (selectionTransition && info.mIndex < (S32)mSelectedState->mSteps.size() && !isFolderExpanded(mSelectedState->mSteps[info.mIndex].mInventoryUUID))
+                if (selectionTransition && info.mIndex < (S32)mSelectedState->mSteps.size() &&
+                    !isFolderExpanded(mSelectedState->mSteps[info.mIndex].mInventoryUUID))
                 {
                     setFolderExpanded(mSelectedState->mSteps[info.mIndex].mInventoryUUID, true);
                     requestListRebuild();
@@ -1028,7 +1096,8 @@ void FloaterAO::onChangeAnimationSelection()
         }
         trashEnable = true;
     }
-    else if (mCurrentTrack > 0 && mSelectedState && mCurrentTrack <= (S32)mSelectedState->mTracks.size() && mSelectedState->mTracks[mCurrentTrack - 1].mAnimations.empty())
+    else if (mCurrentTrack > 0 && mSelectedState && mCurrentTrack <= (S32)mSelectedState->mTracks.size() &&
+             mSelectedState->mTracks[mCurrentTrack - 1].mAnimations.empty())
     {
         trashEnable = true;
     }
@@ -1200,7 +1269,7 @@ void FloaterAO::onClickTrash()
     }
 
     std::vector<RowInfo> rows;
-    std::set<S32> wholeSteps;
+    std::set<S32>        wholeSteps;
     for (LLScrollListItem* item : list)
     {
         RowInfo info;
@@ -1214,20 +1283,20 @@ void FloaterAO::onClickTrash()
         }
     }
 
-    rows.erase(std::remove_if(rows.begin(), rows.end(), [&wholeSteps](const RowInfo& info)
-    {
-        return info.mKind == "member" && wholeSteps.count(info.mIndex) > 0;
-    }), rows.end());
+    rows.erase(std::remove_if(rows.begin(), rows.end(),
+                              [&wholeSteps](const RowInfo& info) { return info.mKind == "member" && wholeSteps.count(info.mIndex) > 0; }),
+               rows.end());
 
     // bottom-up: higher step index first, higher member index before lower
-    std::sort(rows.begin(), rows.end(), [](const RowInfo& a, const RowInfo& b)
-    {
-        if (a.mIndex != b.mIndex)
-        {
-            return a.mIndex > b.mIndex;
-        }
-        return a.mMember > b.mMember;
-    });
+    std::sort(rows.begin(), rows.end(),
+              [](const RowInfo& a, const RowInfo& b)
+              {
+                  if (a.mIndex != b.mIndex)
+                  {
+                      return a.mIndex > b.mIndex;
+                  }
+                  return a.mMember > b.mMember;
+              });
 
     for (const RowInfo& info : rows)
     {
@@ -1239,6 +1308,13 @@ void FloaterAO::onClickTrash()
     mCurrentBoldItem = nullptr;
     rebuildAnimationList();
     onChangeAnimationSelection();
+
+    // Modificado.
+    if (mAnimationList->isEmpty())
+    {
+        onClickReload(); // If the scroll list is empty after removal, reload it to prevent the avatar from continuing to play the last animation, if one was playing.
+    }
+    // Fim da modificação.
 }
 
 void FloaterAO::updateCycleParameters()
@@ -1323,14 +1399,10 @@ void FloaterAO::onChangeCycleTime()
 }
 
 void FloaterAO::onClickPrevious()
-{
-    AOEngine::instance().cycle(AOEngine::CyclePrevious, true);
-}
+{ AOEngine::instance().cycle(AOEngine::CyclePrevious, true); }
 
 void FloaterAO::onClickNext()
-{
-    AOEngine::instance().cycle(AOEngine::CycleNext, true);
-}
+{ AOEngine::instance().cycle(AOEngine::CycleNext, true); }
 
 void FloaterAO::onDoubleClick()
 {
@@ -1415,7 +1487,8 @@ bool FloaterAO::renameGroupCallback(const LLSD& notification, const LLSD& respon
     LLStringUtil::trim(newName);
 
     LLUIString new_name_check = newName;
-    if (newName.empty() || !LLTextValidate::validateASCIIPrintableNoPipe.validate(new_name_check.getWString()) || newName.find_first_of(":|") != std::string::npos || !AOEngine::instance().renameGroup(mSelectedState, stepIndex, newName))
+    if (newName.empty() || !LLTextValidate::validateASCIIPrintableNoPipe.validate(new_name_check.getWString()) ||
+        newName.find_first_of(":|") != std::string::npos || !AOEngine::instance().renameGroup(mSelectedState, stepIndex, newName))
     {
         LLSD args;
         args["AO_SET_NAME"] = newName;
@@ -1508,8 +1581,10 @@ void FloaterAO::showContextMenu(LLScrollListCtrl* list, S32 x, S32 y)
 
     if (info.mKind == "group")
     {
-        const LLUUID folderID = (info.mIndex < (S32)mSelectedState->mSteps.size()) ? mSelectedState->mSteps[info.mIndex].mInventoryUUID : LLUUID::null;
-        addItem("ao_cm_expand", isFolderExpanded(folderID) ? getString("ao_cm_collapse") : getString("ao_cm_expand"), [this, info]() { onToggleRowExpand(info); });
+        const LLUUID folderID =
+            (info.mIndex < (S32)mSelectedState->mSteps.size()) ? mSelectedState->mSteps[info.mIndex].mInventoryUUID : LLUUID::null;
+        addItem("ao_cm_expand", isFolderExpanded(folderID) ? getString("ao_cm_collapse") : getString("ao_cm_expand"),
+                [this, info]() { onToggleRowExpand(info); });
         addItem("ao_cm_rename", getString("ao_cm_rename_group"), [this, info]() { onRenameRow(info); });
     }
     else if (info.mKind == "member")
@@ -1520,9 +1595,10 @@ void FloaterAO::showContextMenu(LLScrollListCtrl* list, S32 x, S32 y)
     const LLUUID inventory_id = getRowInventoryUUID(info);
     if (inventory_id.notNull())
     {
-        const LLInventoryObject* obj = gInventory.getObject(inventory_id);
-        const bool find_enabled = obj && obj->getIsLinkType() && gInventory.getItem(gInventory.getLinkedItemID(inventory_id));
-        addItem("ao_cm_find_original", getString("ao_cm_find_original"), [inventory_id]() { show_item_original(inventory_id); }, find_enabled);
+        const LLInventoryObject* obj          = gInventory.getObject(inventory_id);
+        const bool               find_enabled = obj && obj->getIsLinkType() && gInventory.getItem(gInventory.getLinkedItemID(inventory_id));
+        addItem(
+            "ao_cm_find_original", getString("ao_cm_find_original"), [inventory_id]() { show_item_original(inventory_id); }, find_enabled);
     }
 
     menu->addSeparator();
@@ -1651,7 +1727,7 @@ void FloaterAO::onClickMore()
 
 void FloaterAO::onClickLess()
 {
-    LLRect fullSize = getRect();
+    LLRect fullSize  = getRect();
     LLRect smallSize = mSmallInterfacePanel->getRect();
     smallSize.setLeftTopAndSize(0, 0, smallSize.getWidth(), smallSize.getHeight() + getHeaderHeight());
 
@@ -1733,7 +1809,8 @@ void FloaterAO::onAnimationChanged(const LLUUID& animation)
         return;
     }
 
-    bool stateIsActive = !mSelectedState->mCurrentAnimationIDs.empty() && (mSelectedState->mRemapID.isNull() || mSelectedSet->getMotion() == mSelectedState->mRemapID);
+    bool stateIsActive = !mSelectedState->mCurrentAnimationIDs.empty() &&
+                         (mSelectedState->mRemapID.isNull() || mSelectedSet->getMotion() == mSelectedState->mRemapID);
 
     for (LLScrollListItem* item : mAnimationList->getAllData())
     {
@@ -1743,8 +1820,8 @@ void FloaterAO::onAnimationChanged(const LLUUID& animation)
             continue;
         }
 
-        const AOSet::AOAnimationStep& step = mSelectedState->mSteps[info.mIndex];
-        bool playing = stateIsActive && ((S32)mSelectedState->mCurrentAnimation == info.mIndex);
+        const AOSet::AOAnimationStep& step    = mSelectedState->mSteps[info.mIndex];
+        bool                          playing = stateIsActive && ((S32)mSelectedState->mCurrentAnimation == info.mIndex);
 
         std::string stoppedIcon = "FSAO_Animation_Stopped";
         if (info.mKind == "group")
@@ -1761,14 +1838,14 @@ void FloaterAO::onAnimationChanged(const LLUUID& animation)
 }
 
 // virtual
-bool FloaterAO::handleDragAndDrop(S32 x, S32 y, MASK mask, bool drop, EDragAndDropType type, void* data,
-                                    EAcceptance* accept, std::string& tooltipMsg)
+bool FloaterAO::handleDragAndDrop(S32 x, S32 y, MASK mask, bool drop, EDragAndDropType type, void* data, EAcceptance* accept,
+                                  std::string& tooltipMsg)
 {
     // no drag & drop on small interface
     if (!mMore)
     {
         tooltipMsg = getString("ao_dnd_only_on_full_interface");
-        *accept = ACCEPT_NO;
+        *accept    = ACCEPT_NO;
         return true;
     }
 
@@ -1822,7 +1899,7 @@ bool FloaterAO::handleDragAndDrop(S32 x, S32 y, MASK mask, bool drop, EDragAndDr
         }
 
         RowInfo targetInfo;
-        bool haveTarget = false;
+        bool    haveTarget = false;
 
         S32 list_x, list_y;
         localPointToOtherView(x, y, &list_x, &list_y, mAnimationList);
@@ -1852,6 +1929,53 @@ bool FloaterAO::handleDragAndDrop(S32 x, S32 y, MASK mask, bool drop, EDragAndDr
             else
             {
                 AOEngine::instance().addAnimation(mSelectedSet, mSelectedState, item);
+
+                // Modificado.
+                // Since AO boots from animation links in AO folder and there is no way to create links
+                // for local animations (ghost animations) so go for save per account settings workaround.
+                // Also note that in order to keep the users animations sorted order it must save all animations
+                // regardless it's local or not.
+                auto localAOcontrol = gSavedPerAccountSettings.getControl("LocalAO");
+                if (localAOcontrol)
+                {
+                    LLSD localAOvalues = localAOcontrol->getValue();
+                    auto setName       = mSelectedSet->getName();
+                    auto stateName     = mSelectedState->mName;
+                    if (localAOvalues.has(setName))
+                    {
+                        LLSD setValues = localAOvalues[setName];
+                        LLSD stateValues;
+                        if (setValues.has(stateName))
+                        {
+                            stateValues = setValues[stateName];
+                        }
+                        LLSD animation;
+                        animation["name"]         = item->getName();
+                        animation["asset_id"]     = item->getAssetUUID();
+                        animation["inventory_id"] = item->getUUID();
+                        animation["original_id"]  = item->getLinkedUUID();
+                        animation["sort_order"]   = static_cast<S32>(mSelectedState->mSteps.size()) + 1;
+                        stateValues.append(animation);
+                        setValues[stateName]   = stateValues;
+                        localAOvalues[setName] = setValues;
+                    }
+                    else
+                    {
+                        LLSD setValues;
+                        LLSD stateValues;
+                        LLSD animation;
+                        animation["name"]         = item->getName();
+                        animation["asset_id"]     = item->getAssetUUID();
+                        animation["inventory_id"] = item->getUUID();
+                        animation["original_id"]  = item->getLinkedUUID();
+                        animation["sort_order"]   = static_cast<S32>(mSelectedState->mSteps.size()) + 1;
+                        stateValues.append(animation);
+                        setValues[stateName]   = stateValues;
+                        localAOvalues[setName] = setValues;
+                    }
+                    localAOcontrol->set(localAOvalues);
+                }
+                // Fim da modificação.
             }
 
             // TODO: this would be the right thing to do, but it blocks multi drop
@@ -1878,14 +2002,14 @@ bool FloaterAO::handleDragAndDrop(S32 x, S32 y, MASK mask, bool drop, EDragAndDr
         if (drop)
         {
             const LLInventoryCategory* category = (LLInventoryCategory*)data;
-            bool success = false;
+            bool                       success  = false;
 
             if (overTrack)
             {
                 // pour the folder's direct animations into the current track
                 if (category && mCurrentTrack <= (S32)mSelectedState->mTracks.size())
                 {
-                    LLInventoryModel::cat_array_t* cats;
+                    LLInventoryModel::cat_array_t*  cats;
                     LLInventoryModel::item_array_t* items;
                     gInventory.getDirectDescendentsOf(category->getUUID(), cats, items);
                     if (items)

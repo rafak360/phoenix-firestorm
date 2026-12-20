@@ -58,6 +58,7 @@ const S32 KEYFRAME_MOTION_SUBVERSION = 0;
 class LLKeyframeMotion :
     public LLMotion
 {
+    friend class FloaterAnimationExplorer; // Modificado.
     friend class LLKeyframeDataCache;
 public:
     // Constructor

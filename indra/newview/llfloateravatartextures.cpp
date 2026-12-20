@@ -59,8 +59,8 @@ bool LLFloaterAvatarTextures::postBuild()
         const std::string tex_name = LLAvatarAppearance::getDictionary()->getTexture(ETextureIndex(i))->mName;
         mTextures[i] = getChild<LLTextureCtrl>(tex_name);
         // <FS:Ansariel> Mask avatar textures and disable
-        mTextures[i]->setIsMasked(true);
-        mTextures[i]->setEnabled(false);
+        // mTextures[i]->setIsMasked(true); // Modificado.
+        // mTextures[i]->setEnabled(false); // Modificado.
         // </FS:Ansariel>
     }
     mTitle = getTitle();

@@ -6202,6 +6202,92 @@ void FSPanelPreferenceBackup::applySelection(LLScrollListCtrl* control, bool all
 }
 // </FS:Zi>
 
+// Modificado.
+static LLPanelInjector<LLPanelPreferenceChatBot> t_pref_chatbot("panel_preference_chatbot");
+
+// Modificado.
+LLPanelPreferenceChatBot::LLPanelPreferenceChatBot() : LLPanelPreference()
+{
+}
+
+// Modificado.
+#include "lltexteditor.h"
+bool LLPanelPreferenceChatBot::postBuild()
+{
+    childSetAction("chatbot_defaults_btn", boost::bind(&LLPanelPreferenceChatBot::setDefaults, this));
+
+    getChild<LLComboBox>("model_name")->setControlVariable(gSavedPerAccountSettings.getControl("chat_bot_model_name"));
+
+    getChild<LLTextEditor>("models_role")->setControlVariable(gSavedPerAccountSettings.getControl("chat_bot_models_role"));
+
+    getChild<LLSliderCtrl>("temperature")->setControlVariable(gSavedPerAccountSettings.getControl("chat_bot_temperature"));
+
+    getChild<LLSliderCtrl>("freq_penalty")->setControlVariable(gSavedPerAccountSettings.getControl("chat_bot_freq_penalty"));
+
+    getChild<LLSliderCtrl>("presence_penalty")->setControlVariable(gSavedPerAccountSettings.getControl("chat_bot_presence_penalty"));
+
+    getChild<LLSpinCtrl>("max_completion_tokens")
+        ->setControlVariable(gSavedPerAccountSettings.getControl("chat_bot_max_completion_tokens"));
+
+    getChild<LLSpinCtrl>("max_history")->setControlVariable(gSavedPerAccountSettings.getControl("chat_bot_max_history"));
+
+    loadCredential();
+    return LLPanelPreference::postBuild();
+}
+
+// Modificado.
+void LLPanelPreferenceChatBot::apply()
+{ LLPanelPreference::apply(); }
+
+// Modificado.
+void LLPanelPreferenceChatBot::cancel(const std::vector<std::string> settings_to_skip)
+{
+    LLPanelPreference::cancel(settings_to_skip);
+    loadCredential();
+}
+
+// Modificado.
+void LLPanelPreferenceChatBot::setDefaults()
+{
+    LLPanelPreference::setHardwareDefaults();
+    gSavedPerAccountSettings.getControl("chat_bot_model_name")->resetToDefault(true);
+    gSavedPerAccountSettings.getControl("chat_bot_models_role")->resetToDefault(true);
+    gSavedPerAccountSettings.getControl("chat_bot_temperature")->resetToDefault(true);
+    gSavedPerAccountSettings.getControl("chat_bot_freq_penalty")->resetToDefault(true);
+    gSavedPerAccountSettings.getControl("chat_bot_presence_penalty")->resetToDefault(true);
+    gSavedPerAccountSettings.getControl("chat_bot_max_completion_tokens")->resetToDefault(true);
+    gSavedPerAccountSettings.getControl("chat_bot_max_history")->resetToDefault(true);
+}
+
+// Modificado.
+void LLPanelPreferenceChatBot::saveSettings()
+{
+    LLPanelPreference::saveSettings();
+    if (LLStartUp::getStartupState() == STATE_STARTED)
+    {
+        LLSD chatbot_id        = LLSD::emptyMap();
+        chatbot_id["type"]     = "CHATBOT";
+        chatbot_id["username"] = gAgentUsername;
+
+        LLSD chatbot_authenticator     = LLSD::emptyMap();
+        chatbot_authenticator["type"]  = "CHATBOT";
+        chatbot_authenticator["creds"] = getChild<LLLineEditor>("api_key")->getValue().asString();
+
+        LLPointer<LLCredential> chatbot_cred = gSecAPIHandler->createCredential(gAgentUsername, chatbot_id, chatbot_authenticator);
+        gSecAPIHandler->saveCredential(chatbot_cred, true);
+    }
+}
+
+// Modificado.
+void LLPanelPreferenceChatBot::loadCredential()
+{
+    if (LLStartUp::getStartupState() == STATE_STARTED)
+    {
+        LLPointer<LLCredential> chatbot_cred = gSecAPIHandler->loadCredential(gAgentUsername);
+        getChild<LLLineEditor>("api_key")->setValue(chatbot_cred->getAuthenticator()["creds"].asString());
+    }
+}
+
 // <FS:Kadah>
 void LLFloaterPreference::loadFontPresetsFromDir(const std::string& dir, LLComboBox* font_selection_combo)
 {

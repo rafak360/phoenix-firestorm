@@ -75,6 +75,7 @@ bool NACLFloaterExploreSounds::postBuild()
     getChild<LLButton>("stop_btn")->setClickedCallback(boost::bind(&NACLFloaterExploreSounds::handleStop, this));
     getChild<LLButton>("bl_btn")->setClickedCallback(boost::bind(&NACLFloaterExploreSounds::blacklistSound, this, FSAssetBlacklist::eBlacklistFlag::NONE));
     getChild<LLButton>("stop_locally_btn")->setClickedCallback(boost::bind(&NACLFloaterExploreSounds::handleStopLocally, this));
+    getChild<LLButton>("copyUUID_btn")->setClickedCallback(boost::bind(&NACLFloaterExploreSounds::copyUUID, this)); // Modificado.
     getChild<LLButton>("block_avatar_worn_sounds_btn")->setClickedCallback(boost::bind(&NACLFloaterExploreSounds::blacklistSound, this, FSAssetBlacklist::eBlacklistFlag::WORN));
     getChild<LLButton>("block_avatar_rezzed_sounds_btn")->setClickedCallback(boost::bind(&NACLFloaterExploreSounds::blacklistSound, this, FSAssetBlacklist::eBlacklistFlag::REZZED));
     getChild<LLButton>("block_avatar_gesture_sounds_btn")->setClickedCallback(boost::bind(&NACLFloaterExploreSounds::blacklistSound, this, FSAssetBlacklist::eBlacklistFlag::GESTURE));
@@ -89,6 +90,7 @@ bool NACLFloaterExploreSounds::postBuild()
     mAvatarSounds = getChild<LLCheckBoxCtrl>("avatars_chk");
     mObjectSounds = getChild<LLCheckBoxCtrl>("objects_chk");
     mPaused = getChild<LLCheckBoxCtrl>("pause_chk");
+    mGrieferSounds   = getChild<LLCheckBoxCtrl>("griefers_chk"); // Modificado.
 
     return true;
 }
@@ -101,6 +103,7 @@ void NACLFloaterExploreSounds::handleSelection()
     childSetEnabled("play_locally_btn", num_selected);
     childSetEnabled("stop_btn", num_selected);
     childSetEnabled("bl_btn", num_selected);
+    childSetEnabled("copyUUID_btn", num_selected); // Modificado.
     childSetEnabled("block_avatar_worn_sounds_btn", num_selected);
     childSetEnabled("block_avatar_rezzed_sounds_btn", num_selected);
     childSetEnabled("block_avatar_gesture_sounds_btn", num_selected);
@@ -150,6 +153,9 @@ public:
     }
 };
 
+// Modificado.
+std::string lslVector(const LLVector3d& vector3d)
+{ return llformat("<%f, %f, %f>", vector3d.mdV[VX], vector3d.mdV[VY], vector3d.mdV[VZ]); }
 bool NACLFloaterExploreSounds::tick()
 {
     static const std::string str_playing =  getString("Playing");
@@ -165,6 +171,7 @@ bool NACLFloaterExploreSounds::tick()
     bool show_repeated_assets = mRepeatedAssets->get();
     bool show_avatars = mAvatarSounds->get();
     bool show_objects = mObjectSounds->get();
+    bool show_griefers         = mGrieferSounds->get(); // Modificado.
 
     std::list<LLSoundHistoryItem> history;
     if (mPaused->get())
@@ -196,10 +203,59 @@ bool NACLFloaterExploreSounds::tick()
     for (auto& item : history)
     {
         bool is_avatar = item.mOwnerID == item.mSourceID;
-        if (is_avatar && !show_avatars)
+        // Modificado.
+        std::string str_type_avatar_or_griefer = str_type_avatar;
+        if (is_avatar)
         {
-            continue;
+            LLViewerObject* viewerObject     = gObjectList.findObject(item.mOwnerID);
+            bool            is_griefer_sound = false;
+            if (viewerObject)
+            {
+                LLVector3d             selfPosition;
+                LLVector3d             ownerPosition;
+                LLVector3d             soundPosition;
+                std::hash<std::string> hasher;
+                // Note that the item.mPosition may not be the same for the same item.mAssetID
+                // so concatenate it as a key for the map.
+                std::string itemAssetIDconcatenated = item.mAssetID.asString() + lslVector(item.mPosition);
+                // Note that a hash is necessary otherwise all the repeated assets will be overridden with the same asset.
+                size_t hash = hasher(itemAssetIDconcatenated);
+                if (item.mPlaying)
+                {
+                    selfPosition                           = gAgent.getPositionGlobal();
+                    ownerPosition                          = viewerObject->getPositionGlobal();
+                    soundPosition                          = item.mPosition;
+                    mUniqueOwnerAndSoundPositionsMap[hash] = std::make_pair(std::make_pair(selfPosition, ownerPosition), soundPosition);
+                }
+                else
+                {
+                    std::unordered_map<size_t, std::pair<std::pair<LLVector3d, LLVector3d>, LLVector3d>>::iterator
+                        mUniqueOwnerAndSoundPositionsMapIterator = mUniqueOwnerAndSoundPositionsMap.find(hash);
+                    if (mUniqueOwnerAndSoundPositionsMapIterator != mUniqueOwnerAndSoundPositionsMap.end())
+                    {
+                        std::pair<size_t, std::pair<std::pair<LLVector3d, LLVector3d>, LLVector3d>> mUniqueOwnerAndSoundPositionsMapPair =
+                            *mUniqueOwnerAndSoundPositionsMapIterator;
+                        std::pair<std::pair<LLVector3d, LLVector3d>, LLVector3d> ownerAndSoundPositionsPair =
+                            mUniqueOwnerAndSoundPositionsMapPair.second;
+                        selfPosition  = ownerAndSoundPositionsPair.first.first;
+                        ownerPosition = ownerAndSoundPositionsPair.first.second;
+                        soundPosition = ownerAndSoundPositionsPair.second;
+                    }
+                }
+                double selfDistance  = dist_vec(selfPosition, soundPosition);
+                double ownerDistance = dist_vec(ownerPosition, soundPosition);
+                is_griefer_sound     = selfDistance < 1.0 && ownerDistance > 5.0;
+                if (is_griefer_sound && show_griefers)
+                {
+                    str_type_avatar_or_griefer = "Griefer";
+                }
+            }
+            if (!show_avatars && (!is_griefer_sound || !show_griefers))
+            {
+                continue;
+            }
         }
+        // Fim da modificação.
 
         bool is_object = !is_avatar;
         if (is_object && !show_objects)
@@ -256,7 +312,7 @@ bool NACLFloaterExploreSounds::tick()
 
             if (is_avatar)
             {
-                type = str_type_avatar;
+                type = str_type_avatar_or_griefer; // Modificado.
             }
             else
             {
@@ -461,6 +517,19 @@ void NACLFloaterExploreSounds::blacklistSound(FSAssetBlacklist::eBlacklistFlag f
             LLUUID requestId = LLUUID::generateNewID();
             mBlacklistAvatarNameCacheConnections.try_emplace(requestId, LLAvatarNameCache::get(item.mOwnerID, boost::bind(&NACLFloaterExploreSounds::onBlacklistAvatarNameCacheCallback, this, requestId, _1, _2, item.mAssetID, region_name, flag)));
         }
+    }
+}
+
+// Modificado.
+#include "llclipboard.h"
+void NACLFloaterExploreSounds::copyUUID()
+{
+    LLUUID             selection = mHistoryScroller->getSelectedValue().asUUID();
+    LLSoundHistoryItem item      = getItem(selection);
+    if (!item.mID.isNull())
+    {
+        LLWString text_to_copy = utf8str_to_wstring(item.mAssetID.asString());
+        LLClipboard::instance().copyToClipboard(text_to_copy, 0, (S32)text_to_copy.size());
     }
 }
 

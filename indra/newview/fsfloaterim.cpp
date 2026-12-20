@@ -367,6 +367,7 @@ void FSFloaterIM::onVisibilityChange(bool new_visibility)
     }
 }
 
+#include "llimprocessing.h" // Modificado.
 void FSFloaterIM::sendMsgFromInputEditor(EChatType type)
 {
     if (gAgent.isGodlike()
@@ -545,6 +546,21 @@ void FSFloaterIM::sendMsgFromInputEditor(EChatType type)
                 // </FS:Techwolf Lupindo>
 
                 sendMsg(utf8_text);
+
+                // Modificado.
+                LLChat chat;
+                chat.mFromID     = gAgentID;
+                chat.mOwnerID    = gAgentID;
+                chat.mSessionID  = mSessionID;
+                chat.mFromName   = gAgentUsername;
+                chat.mText       = utf8_text;
+                chat.mChatType   = EChatType::CHAT_TYPE_IM;
+                chat.mSourceType = EChatSourceType::CHAT_SOURCE_AGENT;
+                chat.mAudible    = EChatAudible::CHAT_AUDIBLE_NOT;
+                chat.mChatStyle  = EChatStyle::CHAT_STYLE_NORMAL;
+
+                LLIMProcessing::sChatBot.addIMchatHistoryEntry(mSessionID, chat);
+                // Fim da modificação.
 
                 mInputEditor->setText(LLStringUtil::null);
             }
@@ -881,6 +897,7 @@ void FSFloaterIM::changed(U32 mask)
 // </AO> Callbacks for llimcontrol panel, merged into this floater
 
 //virtual
+#include "llimprocessing.h" // Modificado.
 bool FSFloaterIM::postBuild()
 {
     const LLUUID& other_party_id = LLIMModel::getInstance()->getOtherParticipantID(mSessionID);
@@ -1063,6 +1080,13 @@ bool FSFloaterIM::postBuild()
 
     getChild<LLButton>("send_chat")->setCommitCallback(boost::bind(&FSFloaterIM::sendMsgFromInputEditor, this, CHAT_TYPE_NORMAL));
     getChild<LLButton>("chat_search_btn")->setCommitCallback(boost::bind(&FSFloaterIM::onChatSearchButtonClicked, this));
+
+    // Modificado. Note that it must be passed as a pointer &LLIMProcessing::sChatBot, do NOT pass it by value by removing the & from it or
+    // it will crash.
+    // Also note that mSessionID must be wrapped around boost::ref since it will update when a group session starts.
+    childSetAction("chatbot_assist_btn",
+                   boost::bind(&ChatBot::getAssistForChat, &LLIMProcessing::sChatBot, mInputEditor, boost::ref(mSessionID)));
+    // Fim da modificação.
 
     const bool isFSSupportGroup = FSData::getInstance()->isFirestormGroup(mSessionID);
     const bool isFSTestingGroup = FSData::getInstance()->isTestingGroup(mSessionID);

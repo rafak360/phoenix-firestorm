@@ -62,7 +62,6 @@ class FloaterAO
         void onClose(bool app_quitting) override;
         void draw() override;
         void updateList();
-        void updateScrollListData(); // Modificado.
         void updateSetParameters();
         void updateAnimationList();
 

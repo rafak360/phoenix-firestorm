@@ -159,6 +159,12 @@ bool FSPanelRadar::postBuild()
     mFSRadarColumnConfigConnection = gSavedSettings.getControl("FSRadarColumnConfig")->getSignal()->connect(boost::bind(&FSPanelRadar::onColumnDisplayModeChanged, this));
     onColumnDisplayModeChanged();
 
+    // Modificado.
+    mRadarList->sortByColumn("range", true);
+    mRadarList->setFilterColumn(0);
+    mRadarList->dirtyColumns();
+    // Fim da modificação.
+
     // Register for radar updates
     mUpdateSignalConnection = FSRadar::getInstance()->setUpdateCallback(boost::bind(&FSPanelRadar::updateList, this, _1, _2));
 
@@ -170,6 +176,12 @@ bool FSPanelRadar::postBuild()
 
 bool FSPanelRadar::handleKeyHere(KEY key, MASK mask)
 {
+    // Modificado.
+    if (KEY_RETURN == key)
+    {
+        onRadarListDoubleClicked();
+    }
+    // Fim da modificação.
     if (FSCommon::isFilterEditorKeyCombo(key, mask))
     {
         mFilterEditor->setFocus(true);

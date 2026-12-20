@@ -24,7 +24,6 @@
 
 #include "llviewerprecompiledheaders.h"
 
-
 #include "roles_constants.h"
 
 #include "aoengine.h"
@@ -35,7 +34,7 @@
 #include "llanimationstates.h"
 #include "llassetstorage.h"
 #include "llfilesystem.h"
-#include "llinventoryfunctions.h"       // for ROOT_FIRESTORM_FOLDER
+#include "llinventoryfunctions.h" // for ROOT_FIRESTORM_FOLDER
 #include "llinventorymodel.h"
 #include "llnotificationsutil.h"
 #include "llstring.h"
@@ -45,7 +44,7 @@
 #define ROOT_AO_FOLDER "#AO"
 
 static const LLUUID ENCRYPTION_MAGIC_ID("4b552ff5-fd63-408c-8288-cd09429852ba");
-constexpr F32 INVENTORY_POLLING_INTERVAL = 5.0f;
+constexpr F32       INVENTORY_POLLING_INTERVAL = 5.0f;
 
 AOEngine::AOEngine() :
     LLSingleton<AOEngine>(),
@@ -81,7 +80,7 @@ AOEngine::~AOEngine()
 
 void AOEngine::init()
 {
-    bool do_enable = gSavedPerAccountSettings.getBOOL("UseAO");
+    bool do_enable        = gSavedPerAccountSettings.getBOOL("UseAO");
     bool do_enable_stands = gSavedPerAccountSettings.getBOOL("UseAOStands");
     if (do_enable)
     {
@@ -100,9 +99,7 @@ void AOEngine::init()
 
 // static
 void AOEngine::onLoginComplete()
-{
-    AOEngine::instance().init();
-}
+{ AOEngine::instance().init(); }
 
 void AOEngine::onToggleAOControl()
 {
@@ -115,9 +112,7 @@ void AOEngine::onToggleAOControl()
 }
 
 void AOEngine::onToggleAOStandsControl()
-{
-    enableStands(gSavedPerAccountSettings.getBOOL("UseAOStands"));
-}
+{ enableStands(gSavedPerAccountSettings.getBOOL("UseAOStands")); }
 
 void AOEngine::onPauseAO()
 {
@@ -138,7 +133,8 @@ void AOEngine::clear(bool fromTimer)
 
     mCurrentSet = nullptr;
 
-    //<ND/> FIRE-3801; We cannot delete any AOSet object if we're called from a timer tick. AOSet is derived from LLEventTimer and destruction will
+    //<ND/> FIRE-3801; We cannot delete any AOSet object if we're called from a timer tick. AOSet is derived from LLEventTimer and
+    //destruction will
     // fail in ~LLInstanceTracker when a destructor runs during iteration.
     if (!fromTimer)
     {
@@ -556,7 +552,7 @@ void AOEngine::trackTimeout(S32 stateNum, S32 trackIndex)
     AOSet::AOTrack& track = state->mTracks[trackIndex];
 
     LLUUID oldAnimation = track.mCurrentAnimationID;
-    LLUUID animation = mCurrentSet->getAnimationForTrack(track);
+    LLUUID animation    = mCurrentSet->getAnimationForTrack(track);
 
     if (animation == oldAnimation)
     {
@@ -789,8 +785,7 @@ void AOEngine::enable(bool enable)
             LL_DEBUGS("AOEngine") << "Enabling animation state " << state->mName << LL_ENDL;
 
             // do not stop underlying sit animations when re-enabling the AO
-            if (mLastOverriddenMotion != ANIM_AGENT_SIT_GROUND &&
-                mLastOverriddenMotion != ANIM_AGENT_SIT_GROUND_CONSTRAINED &&
+            if (mLastOverriddenMotion != ANIM_AGENT_SIT_GROUND && mLastOverriddenMotion != ANIM_AGENT_SIT_GROUND_CONSTRAINED &&
                 mLastOverriddenMotion != ANIM_AGENT_SIT)
             {
                 gAgent.sendAnimationRequest(mLastOverriddenMotion, ANIM_REQUEST_STOP);
@@ -874,7 +869,7 @@ void AOEngine::enable(bool enable)
             }
             else
             {
-                LL_DEBUGS("AOEngine") << "state "<< index <<" returned NULL." << LL_ENDL;
+                LL_DEBUGS("AOEngine") << "state " << index << " returned NULL." << LL_ENDL;
             }
         }
 
@@ -912,11 +907,12 @@ LLUUID AOEngine::override(const LLUUID& motion, bool start)
             if (state)
             {
                 setLastMotion(motion);
-                LL_DEBUGS("AOEngine") << "(disabled AO) setting last motion id to " <<  gAnimLibrary.animationName(mLastMotion) << LL_ENDL;
+                LL_DEBUGS("AOEngine") << "(disabled AO) setting last motion id to " << gAnimLibrary.animationName(mLastMotion) << LL_ENDL;
                 if (!state->mSteps.empty())
                 {
                     setLastOverriddenMotion(motion);
-                    LL_DEBUGS("AOEngine") << "(disabled AO) setting last overridden motion id to " <<  gAnimLibrary.animationName(mLastOverriddenMotion) << LL_ENDL;
+                    LL_DEBUGS("AOEngine") << "(disabled AO) setting last overridden motion id to "
+                                          << gAnimLibrary.animationName(mLastOverriddenMotion) << LL_ENDL;
                 }
             }
         }
@@ -939,8 +935,7 @@ LLUUID AOEngine::override(const LLUUID& motion, bool start)
     // without killing our overrider when logging in or re-enabling
     if (!start && motion == mIgnoreMotionStopOnce)
     {
-        LL_DEBUGS("AOEngine") << "Not stop-overriding motion " << gAnimLibrary.animationName(motion)
-            << " within same state." << LL_ENDL;
+        LL_DEBUGS("AOEngine") << "Not stop-overriding motion " << gAnimLibrary.animationName(motion) << " within same state." << LL_ENDL;
 
         mIgnoreMotionStopOnce = LLUUID::null;
 
@@ -959,24 +954,25 @@ LLUUID AOEngine::override(const LLUUID& motion, bool start)
     if (!state)
     {
         LL_DEBUGS("AOEngine") << "No current AO state for motion " << gAnimLibrary.animationName(motion) << LL_ENDL;
-//      This part of the code was added to capture an edge case where animations got stuck
-//      However, it seems it isn't needed anymore and breaks other, more important cases.
-//      So we disable this code for now, unless bad things happen and the stuck animations
-//      come back again. -Zi
-//      if (!gAnimLibrary.animStateToString(motion) && !start)
-//      {
-//          state = mCurrentSet->getStateByRemapID(mLastOverriddenMotion);
-//          if (state && state->mCurrentAnimationID == motion)
-//          {
-//              LL_DEBUGS("AOEngine") << "Stop requested for current overridden animation UUID " << motion << " - Skipping." << LL_ENDL;
-//          }
-//          else
-//          {
-//              LL_DEBUGS("AOEngine") << "Stop requested for unknown UUID " << motion << " - Stopping it just in case." << LL_ENDL;
-//              gAgent.sendAnimationRequest(motion, ANIM_REQUEST_STOP);
-//              gAgentAvatarp->LLCharacter::stopMotion(motion);
-//          }
-//      }
+        //      This part of the code was added to capture an edge case where animations got stuck
+        //      However, it seems it isn't needed anymore and breaks other, more important cases.
+        //      So we disable this code for now, unless bad things happen and the stuck animations
+        //      come back again. -Zi
+        //      if (!gAnimLibrary.animStateToString(motion) && !start)
+        //      {
+        //          state = mCurrentSet->getStateByRemapID(mLastOverriddenMotion);
+        //          if (state && state->mCurrentAnimationID == motion)
+        //          {
+        //              LL_DEBUGS("AOEngine") << "Stop requested for current overridden animation UUID " << motion << " - Skipping." <<
+        //              LL_ENDL;
+        //          }
+        //          else
+        //          {
+        //              LL_DEBUGS("AOEngine") << "Stop requested for unknown UUID " << motion << " - Stopping it just in case." << LL_ENDL;
+        //              gAgent.sendAnimationRequest(motion, ANIM_REQUEST_STOP);
+        //              gAgentAvatarp->LLCharacter::stopMotion(motion);
+        //          }
+        //      }
         return LLUUID::null;
     }
 
@@ -987,29 +983,12 @@ LLUUID AOEngine::override(const LLUUID& motion, bool start)
     // case, as it plays at the same time as other motions
     if (motion != ANIM_AGENT_TYPE)
     {
-        constexpr S32 cleanupStates[] =
-        {
-            AOSet::Standing,
-            AOSet::Walking,
-            AOSet::Running,
-            AOSet::Sitting,
-            AOSet::SittingOnGround,
-            AOSet::Crouching,
-            AOSet::CrouchWalking,
-            AOSet::Falling,
-            AOSet::FlyingDown,
-            AOSet::FlyingUp,
-            AOSet::Flying,
-            AOSet::FlyingSlow,
-            AOSet::Hovering,
-            AOSet::Jumping,
-            AOSet::TurningRight,
-            AOSet::TurningLeft,
-            AOSet::Floating,
-            AOSet::SwimmingForward,
-            AOSet::SwimmingUp,
-            AOSet::SwimmingDown,
-            AOSet::AOSTATES_MAX     // end marker, guaranteed to be different from any other entry
+        constexpr S32 cleanupStates[] = {
+            AOSet::Standing,    AOSet::Walking,       AOSet::Running,         AOSet::Sitting,    AOSet::SittingOnGround,
+            AOSet::Crouching,   AOSet::CrouchWalking, AOSet::Falling,         AOSet::FlyingDown, AOSet::FlyingUp,
+            AOSet::Flying,      AOSet::FlyingSlow,    AOSet::Hovering,        AOSet::Jumping,    AOSet::TurningRight,
+            AOSet::TurningLeft, AOSet::Floating,      AOSet::SwimmingForward, AOSet::SwimmingUp, AOSet::SwimmingDown,
+            AOSet::AOSTATES_MAX // end marker, guaranteed to be different from any other entry
         };
 
         S32 index = 0;
@@ -1045,29 +1024,29 @@ LLUUID AOEngine::override(const LLUUID& motion, bool start)
         }
 
         setLastMotion(motion);
-        LL_DEBUGS("AOEngine") << "(enabled AO) setting last motion id to " <<  gAnimLibrary.animationName(mLastMotion) << LL_ENDL;
+        LL_DEBUGS("AOEngine") << "(enabled AO) setting last motion id to " << gAnimLibrary.animationName(mLastMotion) << LL_ENDL;
 
         // Disable start stands in Mouselook
-        if (mCurrentSet->getMouselookStandDisable() &&
-            motion == ANIM_AGENT_STAND &&
-            mInMouselook)
+        if (mCurrentSet->getMouselookStandDisable() && motion == ANIM_AGENT_STAND && mInMouselook)
         {
-            LL_DEBUGS("AOEngine") << "(enabled AO, mouselook stand stopped) setting last motion id to " <<  gAnimLibrary.animationName(mLastMotion) << LL_ENDL;
+            LL_DEBUGS("AOEngine") << "(enabled AO, mouselook stand stopped) setting last motion id to "
+                                  << gAnimLibrary.animationName(mLastMotion) << LL_ENDL;
             return LLUUID::null;
         }
 
         // Don't override start and turning stands if stand override is disabled
-        if (!mEnabledStands &&
-            (motion == ANIM_AGENT_STAND || motion == ANIM_AGENT_TURNRIGHT || motion == ANIM_AGENT_TURNLEFT))
+        if (!mEnabledStands && (motion == ANIM_AGENT_STAND || motion == ANIM_AGENT_TURNRIGHT || motion == ANIM_AGENT_TURNLEFT))
         {
-            LL_DEBUGS("AOEngine") << "(enabled AO, stands disabled) setting last motion id to " <<  gAnimLibrary.animationName(mLastMotion) << LL_ENDL;
+            LL_DEBUGS("AOEngine") << "(enabled AO, stands disabled) setting last motion id to " << gAnimLibrary.animationName(mLastMotion)
+                                  << LL_ENDL;
             return LLUUID::null;
         }
 
         // Do not start override sits if not selected
         if (!mCurrentSet->getSitOverride() && motion == ANIM_AGENT_SIT)
         {
-            LL_DEBUGS("AOEngine") << "(enabled AO, sit override stopped) setting last motion id to " <<  gAnimLibrary.animationName(mLastMotion) << LL_ENDL;
+            LL_DEBUGS("AOEngine") << "(enabled AO, sit override stopped) setting last motion id to "
+                                  << gAnimLibrary.animationName(mLastMotion) << LL_ENDL;
             return LLUUID::null;
         }
 
@@ -1085,7 +1064,8 @@ LLUUID AOEngine::override(const LLUUID& motion, bool start)
         if (!state->mSteps.empty())
         {
             setLastOverriddenMotion(motion);
-            LL_DEBUGS("AOEngine") << "(enabled AO) setting last overridden motion id to " <<  gAnimLibrary.animationName(mLastOverriddenMotion) << LL_ENDL;
+            LL_DEBUGS("AOEngine") << "(enabled AO) setting last overridden motion id to "
+                                  << gAnimLibrary.animationName(mLastOverriddenMotion) << LL_ENDL;
         }
 
         // do not remember typing as set-wide motion
@@ -1099,20 +1079,17 @@ LLUUID AOEngine::override(const LLUUID& motion, bool start)
 
         if (!state->mCurrentAnimationIDs.empty())
         {
-            LL_DEBUGS("AOEngine")   << "Previous animation(s) for state "
-                        << gAnimLibrary.animationName(motion)
-                        << " were not stopped, but we were asked to start a new one. Killing old animations." << LL_ENDL;
+            LL_DEBUGS("AOEngine") << "Previous animation(s) for state " << gAnimLibrary.animationName(motion)
+                                  << " were not stopped, but we were asked to start a new one. Killing old animations." << LL_ENDL;
             stopCurrentAnimations(state);
         }
 
         state->mCurrentAnimationIDs = animations;
-        animation = animations.empty() ? LLUUID::null : animations.front();
-        LL_DEBUGS("AOEngine") << "overriding " <<  gAnimLibrary.animationName(motion)
-                    << " with " << animation
-                    << " (" << animations.size() << " animation(s))"
-                    << " in state " << state->mName
-                    << " of set " << mCurrentSet->getName()
-                    << " (" << mCurrentSet << ")" << LL_ENDL;
+        animation                   = animations.empty() ? LLUUID::null : animations.front();
+        LL_DEBUGS("AOEngine") << "overriding " << gAnimLibrary.animationName(motion) << " with " << animation << " (" << animations.size()
+                              << " animation(s))"
+                              << " in state " << state->mName << " of set " << mCurrentSet->getName() << " (" << mCurrentSet << ")"
+                              << LL_ENDL;
 
         if (animation.notNull() && state->mCurrentAnimation < state->mSteps.size())
         {
@@ -1132,12 +1109,8 @@ LLUUID AOEngine::override(const LLUUID& motion, bool start)
             }
         }
         // special treatment for "transient animations" because the viewer needs the Linden animation to know the agent's state
-        else if (motion == ANIM_AGENT_SIT_GROUND ||
-                motion == ANIM_AGENT_SIT_GROUND_CONSTRAINED ||
-                motion == ANIM_AGENT_PRE_JUMP ||
-                motion == ANIM_AGENT_STANDUP ||
-                motion == ANIM_AGENT_LAND ||
-                motion == ANIM_AGENT_MEDIUM_LAND)
+        else if (motion == ANIM_AGENT_SIT_GROUND || motion == ANIM_AGENT_SIT_GROUND_CONSTRAINED || motion == ANIM_AGENT_PRE_JUMP ||
+                 motion == ANIM_AGENT_STANDUP || motion == ANIM_AGENT_LAND || motion == ANIM_AGENT_MEDIUM_LAND)
         {
             for (const LLUUID& animationId : animations)
             {
@@ -1195,8 +1168,8 @@ LLUUID AOEngine::override(const LLUUID& motion, bool start)
 
         if (motion != mCurrentSet->getMotion())
         {
-            LL_WARNS("AOEngine") << "trying to stop-override motion " <<  gAnimLibrary.animationName(motion)
-                    << " but the current set has motion " <<  gAnimLibrary.animationName(mCurrentSet->getMotion()) << LL_ENDL;
+            LL_WARNS("AOEngine") << "trying to stop-override motion " << gAnimLibrary.animationName(motion)
+                                 << " but the current set has motion " << gAnimLibrary.animationName(mCurrentSet->getMotion()) << LL_ENDL;
             stopCurrentAnimations(state, true);
             mAnimationChangedSignal(LLUUID::null);
             return animation;
@@ -1206,12 +1179,8 @@ LLUUID AOEngine::override(const LLUUID& motion, bool start)
         stopActiveTracks();
 
         // again, special treatment for "transient" animations to make sure our own animation gets stopped properly
-        if (motion == ANIM_AGENT_SIT_GROUND ||
-            motion == ANIM_AGENT_SIT_GROUND_CONSTRAINED ||
-            motion == ANIM_AGENT_PRE_JUMP ||
-            motion == ANIM_AGENT_STANDUP ||
-            motion == ANIM_AGENT_LAND ||
-            motion == ANIM_AGENT_MEDIUM_LAND)
+        if (motion == ANIM_AGENT_SIT_GROUND || motion == ANIM_AGENT_SIT_GROUND_CONSTRAINED || motion == ANIM_AGENT_PRE_JUMP ||
+            motion == ANIM_AGENT_STANDUP || motion == ANIM_AGENT_LAND || motion == ANIM_AGENT_MEDIUM_LAND)
         {
             stopCurrentAnimations(state);
             mAnimationChangedSignal(LLUUID::null);
@@ -1358,7 +1327,8 @@ void AOEngine::cycle(eCycleMode cycleMode, bool resetTimer)
 
     if (!animations.empty())
     {
-        LL_DEBUGS("AOEngine") << "requesting animation start for motion " << gAnimLibrary.animationName(mLastMotion) << ": " << animations.front() << " (" << animations.size() << " animation(s))" << LL_ENDL;
+        LL_DEBUGS("AOEngine") << "requesting animation start for motion " << gAnimLibrary.animationName(mLastMotion) << ": "
+                              << animations.front() << " (" << animations.size() << " animation(s))" << LL_ENDL;
         for (const LLUUID& animation : animations)
         {
             // don't restart animations that play in both the old and the new step
@@ -1370,7 +1340,8 @@ void AOEngine::cycle(eCycleMode cycleMode, bool resetTimer)
     }
     else
     {
-        LL_DEBUGS("AOEngine") << "overrider came back with no animations for motion " << gAnimLibrary.animationName(mLastMotion) << "." << LL_ENDL;
+        LL_DEBUGS("AOEngine") << "overrider came back with no animations for motion " << gAnimLibrary.animationName(mLastMotion) << "."
+                              << LL_ENDL;
     }
 
     for (const LLUUID& oldAnimation : oldAnimations)
@@ -1468,14 +1439,15 @@ void AOEngine::playAnimation(S32 stepIndex, S32 memberIndex)
 
     mAnimationChangedSignal(LLUUID::null);
 
-    state->mCurrentAnimation = static_cast<U32>(stepIndex);
+    state->mCurrentAnimation    = static_cast<U32>(stepIndex);
     state->mCurrentAnimationIDs = animations;
 
     for (const LLUUID& animation : animations)
     {
         if (std::find(oldAnimations.begin(), oldAnimations.end(), animation) == oldAnimations.end())
         {
-            LL_DEBUGS("AOEngine") << "requesting animation start for motion " << gAnimLibrary.animationName(mLastMotion) << ": " << animation << LL_ENDL;
+            LL_DEBUGS("AOEngine") << "requesting animation start for motion " << gAnimLibrary.animationName(mLastMotion) << ": "
+                                  << animation << LL_ENDL;
             gAgent.sendAnimationRequest(animation, ANIM_REQUEST_START);
         }
     }
@@ -1496,13 +1468,9 @@ void AOEngine::playAnimation(S32 stepIndex, S32 memberIndex)
 }
 
 const AOSet* AOEngine::getCurrentSet() const
-{
-    return mCurrentSet;
-}
+{ return mCurrentSet; }
 const AOSet::AOState* AOEngine::getCurrentState() const
-{
-    return getStateForMotion(mLastMotion);
-}
+{ return getStateForMotion(mLastMotion); }
 
 void AOEngine::setItemDescription(const LLUUID& itemID, const std::string& description)
 {
@@ -1570,12 +1538,13 @@ void AOEngine::addSet(const std::string& name, inventory_func_type callback, boo
     bool wasProtected = gSavedPerAccountSettings.getBOOL("LockAOFolders");
     gSavedPerAccountSettings.setBOOL("LockAOFolders", false);
     LL_DEBUGS("AOEngine") << "adding set folder " << name << LL_ENDL;
-    gInventory.createNewCategory(mAOFolder, LLFolderType::FT_NONE, name, [callback, wasProtected](const LLUUID &new_cat_id)
-    {
-        gSavedPerAccountSettings.setBOOL("LockAOFolders", wasProtected);
+    gInventory.createNewCategory(mAOFolder, LLFolderType::FT_NONE, name,
+                                 [callback, wasProtected](const LLUUID& new_cat_id)
+                                 {
+                                     gSavedPerAccountSettings.setBOOL("LockAOFolders", wasProtected);
 
-        callback(new_cat_id);
-    });
+                                     callback(new_cat_id);
+                                 });
 
     if (reload)
     {
@@ -1613,12 +1582,12 @@ bool AOEngine::cloneSet(AOSet* sourceSet, std::string_view newName)
     for (S32 index = 0; index < AOSet::AOSTATES_MAX; ++index)
     {
         const AOSet::AOState* sourceState = sourceSet->getState(index);
-        AOSet::AOState* newState = mImportSet->getState(index);
-        newState->mCycle = sourceState->mCycle;
-        newState->mRandom = sourceState->mRandom;
-        newState->mCycleTime = sourceState->mCycleTime;
-        newState->mSteps = sourceState->mSteps;
-        newState->mTracks = sourceState->mTracks;
+        AOSet::AOState*       newState    = mImportSet->getState(index);
+        newState->mCycle                  = sourceState->mCycle;
+        newState->mRandom                 = sourceState->mRandom;
+        newState->mCycleTime              = sourceState->mCycleTime;
+        newState->mSteps                  = sourceState->mSteps;
+        newState->mTracks                 = sourceState->mTracks;
     }
 
     mImportSet->setInventoryUUID(LLUUID::null);
@@ -1630,7 +1599,8 @@ bool AOEngine::cloneSet(AOSet* sourceSet, std::string_view newName)
 
 bool AOEngine::createAnimationLink(const LLUUID& categoryID, const LLInventoryItem* item)
 {
-    LL_DEBUGS("AOEngine") << "Asset ID " << item->getAssetUUID() << " inventory id " << item->getUUID() << " category id " << categoryID << LL_ENDL;
+    LL_DEBUGS("AOEngine") << "Asset ID " << item->getAssetUUID() << " inventory id " << item->getUUID() << " category id " << categoryID
+                          << LL_ENDL;
 
     if (categoryID.isNull())
     {
@@ -1639,9 +1609,7 @@ bool AOEngine::createAnimationLink(const LLUUID& categoryID, const LLInventoryIt
     }
 
     LLInventoryObject::const_object_list_t obj_array{ LLConstPointer<LLInventoryObject>(item) };
-    link_inventory_array(categoryID,
-                            obj_array,
-                            LLPointer<LLInventoryCallback>(nullptr));
+    link_inventory_array(categoryID, obj_array, LLPointer<LLInventoryCallback>(nullptr));
 
     return true;
 }
@@ -1649,23 +1617,23 @@ bool AOEngine::createAnimationLink(const LLUUID& categoryID, const LLInventoryIt
 void AOEngine::addAnimation(const AOSet* set, AOSet::AOState* state, const LLInventoryItem* item, bool reload)
 {
     AOSet::AOAnimation anim;
-    anim.mAssetUUID = item->getAssetUUID();
+    anim.mAssetUUID     = item->getAssetUUID();
     anim.mInventoryUUID = item->getUUID();
-    anim.mOriginalUUID = item->getLinkedUUID();
-    anim.mName = item->getName();
-    anim.mSortOrder = static_cast<S32>(state->mSteps.size()) + 1;
+    anim.mOriginalUUID  = item->getLinkedUUID();
+    anim.mName          = item->getName();
+    anim.mSortOrder     = static_cast<S32>(state->mSteps.size()) + 1;
 
     AOSet::AOAnimationStep step;
-    step.mName = anim.mName;
+    step.mName          = anim.mName;
     step.mInventoryUUID = anim.mInventoryUUID;
-    step.mSortOrder = anim.mSortOrder;
-    step.mIsGroup = false;
+    step.mSortOrder     = anim.mSortOrder;
+    step.mIsGroup       = false;
     step.mMembers.emplace_back(std::move(anim));
     state->mSteps.emplace_back(std::move(step));
 
     bool wasProtected = gSavedPerAccountSettings.getBOOL("LockAOFolders");
     gSavedPerAccountSettings.setBOOL("LockAOFolders", false);
-    bool success = createAnimationLink(state->mInventoryUUID, item);
+    bool success = /*createAnimationLink(state->mInventoryUUID, item)*/ true; // Modificado.
     gSavedPerAccountSettings.setBOOL("LockAOFolders", wasProtected);
 
     if (success)
@@ -1686,25 +1654,26 @@ void AOEngine::addAnimation(const AOSet* set, AOSet::AOState* state, const LLInv
     // if this is the first queued animation for this state, create the folder asyncronously
     if (state->mAddQueue.size() == 1)
     {
-        gInventory.createNewCategory(set->getInventoryUUID(), LLFolderType::FT_NONE, state->mName, [this, state, reload, wasProtected](const LLUUID &new_cat_id)
-        {
-            state->mInventoryUUID = new_cat_id;
-            gSavedPerAccountSettings.setBOOL("LockAOFolders", false);
+        gInventory.createNewCategory(set->getInventoryUUID(), LLFolderType::FT_NONE, state->mName,
+                                     [this, state, reload, wasProtected](const LLUUID& new_cat_id)
+                                     {
+                                         state->mInventoryUUID = new_cat_id;
+                                         gSavedPerAccountSettings.setBOOL("LockAOFolders", false);
 
-            // add all queued animations to this state's folder and then clear the queue
-            for (const auto item : state->mAddQueue)
-            {
-                createAnimationLink(state->mInventoryUUID, item);
-            }
-            state->mAddQueue.clear();
+                                         // add all queued animations to this state's folder and then clear the queue
+                                         for (const auto item : state->mAddQueue)
+                                         {
+                                             createAnimationLink(state->mInventoryUUID, item);
+                                         }
+                                         state->mAddQueue.clear();
 
-            gSavedPerAccountSettings.setBOOL("LockAOFolders", wasProtected);
+                                         gSavedPerAccountSettings.setBOOL("LockAOFolders", wasProtected);
 
-            if (reload)
-            {
-                mTimerCollection.enableReloadTimer(true);
-            }
-        });
+                                         if (reload)
+                                         {
+                                             mTimerCollection.enableReloadTimer(true);
+                                         }
+                                     });
     }
 }
 
@@ -1741,7 +1710,7 @@ std::string AOEngine::nextGroupName(const AOSet::AOState* state) const
     while (true)
     {
         std::string candidate = llformat("Group %d", number);
-        bool taken = false;
+        bool        taken     = false;
         for (const auto& step : state->mSteps)
         {
             if (step.mIsGroup && step.mName == candidate)
@@ -1764,7 +1733,7 @@ std::string AOEngine::nextTrackName(const AOSet::AOState* state) const
     while (true)
     {
         std::string candidate = llformat("Track %d", number);
-        bool taken = false;
+        bool        taken     = false;
         for (const auto& track : state->mTracks)
         {
             if (track.mName == candidate)
@@ -1783,9 +1752,7 @@ std::string AOEngine::nextTrackName(const AOSet::AOState* state) const
 
 // group subfolder name: "<name>:OR<step order>" - categories have no description field, so order travels in the folder name
 std::string AOEngine::getGroupFolderName(const AOSet::AOAnimationStep& step) const
-{
-    return step.mName + llformat(":OR%d", step.mSortOrder);
-}
+{ return step.mName + llformat(":OR%d", step.mSortOrder); }
 
 // track subfolder name: "<name>:TR[:CT<time>][:CY][:RN]" - same scheme as state folders, with :TR marking the subfolder as a track
 std::string AOEngine::getTrackFolderName(const AOSet::AOTrack& track) const
@@ -1876,26 +1843,27 @@ void AOEngine::createGroupFromMerge(AOSet::AOState* state, S32 stepIndex, const 
 
     bool wasProtected = gSavedPerAccountSettings.getBOOL("LockAOFolders");
     gSavedPerAccountSettings.setBOOL("LockAOFolders", false);
-    gInventory.createNewCategory(state->mInventoryUUID, LLFolderType::FT_NONE, groupName, [this, targetLinkID, wasProtected](const LLUUID& new_cat_id)
-    {
-        gSavedPerAccountSettings.setBOOL("LockAOFolders", false);
+    gInventory.createNewCategory(state->mInventoryUUID, LLFolderType::FT_NONE, groupName,
+                                 [this, targetLinkID, wasProtected](const LLUUID& new_cat_id)
+                                 {
+                                     gSavedPerAccountSettings.setBOOL("LockAOFolders", false);
 
-        // move the existing animation link into the new subfolder as first member
-        if (LLViewerInventoryItem* linkItem = gInventory.getItem(targetLinkID))
-        {
-            gInventory.changeItemParent(linkItem, new_cat_id, false);
-        }
+                                     // move the existing animation link into the new subfolder as first member
+                                     if (LLViewerInventoryItem* linkItem = gInventory.getItem(targetLinkID))
+                                     {
+                                         gInventory.changeItemParent(linkItem, new_cat_id, false);
+                                     }
 
-        // link all queued animations behind it
-        for (const auto queuedItem : mPendingGroupMerges[targetLinkID])
-        {
-            createAnimationLink(new_cat_id, queuedItem);
-        }
-        mPendingGroupMerges.erase(targetLinkID);
+                                     // link all queued animations behind it
+                                     for (const auto queuedItem : mPendingGroupMerges[targetLinkID])
+                                     {
+                                         createAnimationLink(new_cat_id, queuedItem);
+                                     }
+                                     mPendingGroupMerges.erase(targetLinkID);
 
-        gSavedPerAccountSettings.setBOOL("LockAOFolders", wasProtected);
-        mTimerCollection.enableReloadTimer(true);
-    });
+                                     gSavedPerAccountSettings.setBOOL("LockAOFolders", wasProtected);
+                                     mTimerCollection.enableReloadTimer(true);
+                                 });
 }
 
 bool AOEngine::createGroupFromFolder(AOSet::AOState* state, const LLInventoryCategory* category)
@@ -1905,7 +1873,7 @@ bool AOEngine::createGroupFromFolder(AOSet::AOState* state, const LLInventoryCat
         return false;
     }
 
-    LLInventoryModel::cat_array_t* cats;
+    LLInventoryModel::cat_array_t*  cats;
     LLInventoryModel::item_array_t* items;
     gInventory.getDirectDescendentsOf(category->getUUID(), cats, items);
     std::vector<const LLInventoryItem*> animations;
@@ -1925,20 +1893,22 @@ bool AOEngine::createGroupFromFolder(AOSet::AOState* state, const LLInventoryCat
         return false;
     }
 
-    std::string groupName = sanitiseFolderName(category->getName(), nextGroupName(state)) + llformat(":OR%d", static_cast<S32>(state->mSteps.size()));
+    std::string groupName =
+        sanitiseFolderName(category->getName(), nextGroupName(state)) + llformat(":OR%d", static_cast<S32>(state->mSteps.size()));
 
     bool wasProtected = gSavedPerAccountSettings.getBOOL("LockAOFolders");
     gSavedPerAccountSettings.setBOOL("LockAOFolders", false);
-    gInventory.createNewCategory(state->mInventoryUUID, LLFolderType::FT_NONE, groupName, [this, animations, wasProtected](const LLUUID& new_cat_id)
-    {
-        gSavedPerAccountSettings.setBOOL("LockAOFolders", false);
-        for (const auto animationItem : animations)
-        {
-            createAnimationLink(new_cat_id, animationItem);
-        }
-        gSavedPerAccountSettings.setBOOL("LockAOFolders", wasProtected);
-        mTimerCollection.enableReloadTimer(true);
-    });
+    gInventory.createNewCategory(state->mInventoryUUID, LLFolderType::FT_NONE, groupName,
+                                 [this, animations, wasProtected](const LLUUID& new_cat_id)
+                                 {
+                                     gSavedPerAccountSettings.setBOOL("LockAOFolders", false);
+                                     for (const auto animationItem : animations)
+                                     {
+                                         createAnimationLink(new_cat_id, animationItem);
+                                     }
+                                     gSavedPerAccountSettings.setBOOL("LockAOFolders", wasProtected);
+                                     mTimerCollection.enableReloadTimer(true);
+                                 });
 
     return true;
 }
@@ -1958,34 +1928,38 @@ void AOEngine::extractMemberFromGroup(AOSet::AOState* state, S32 stepIndex, S32 
     LLViewerInventoryItem* linkItem = gInventory.getItem(step.mMembers[memberIndex].mInventoryUUID);
     if (!linkItem)
     {
-        LL_WARNS("AOEngine") << "group member link " << step.mMembers[memberIndex].mInventoryUUID << " not found, cannot move it out of group " << step.mName << LL_ENDL;
+        LL_WARNS("AOEngine") << "group member link " << step.mMembers[memberIndex].mInventoryUUID
+                             << " not found, cannot move it out of group " << step.mName << LL_ENDL;
         return;
     }
 
-    const LLUUID oldLinkID = linkItem->getUUID();
-    const LLUUID groupFolderID = (step.mMembers.size() == 1) ? step.mInventoryUUID : LLUUID::null; // extracting the last member retires the whole subfolder, otherwise only the old link
+    const LLUUID oldLinkID      = linkItem->getUUID();
+    const LLUUID groupFolderID  = (step.mMembers.size() == 1)
+                                      ? step.mInventoryUUID
+                                      : LLUUID::null; // extracting the last member retires the whole subfolder, otherwise only the old link
     const std::string sortOrder = llformat("%d", stepIndex); // place the extracted single right behind its former group
 
     LLInventoryObject::const_object_list_t obj_array{ LLConstPointer<LLInventoryObject>(linkItem) };
-    LLPointer<LLInventoryCallback> cb = new LLBoostFuncInventoryCallback([this, oldLinkID, groupFolderID, sortOrder](const LLUUID& newItemID)
-    {
-        // only dispose of the old link when the replacement actually exists
-        if (newItemID.isNull())
+    LLPointer<LLInventoryCallback>         cb = new LLBoostFuncInventoryCallback(
+        [this, oldLinkID, groupFolderID, sortOrder](const LLUUID& newItemID)
         {
-            return;
-        }
-        setItemDescription(newItemID, sortOrder);
-        if (groupFolderID.notNull())
-        {
-            purgeFolder(groupFolderID);
-        }
-        else
-        {
-            remove_inventory_object(oldLinkID, nullptr);
-            gInventory.notifyObservers();
-        }
-        mTimerCollection.enableReloadTimer(true);
-    });
+            // only dispose of the old link when the replacement actually exists
+            if (newItemID.isNull())
+            {
+                return;
+            }
+            setItemDescription(newItemID, sortOrder);
+            if (groupFolderID.notNull())
+            {
+                purgeFolder(groupFolderID);
+            }
+            else
+            {
+                remove_inventory_object(oldLinkID, nullptr);
+                gInventory.notifyObservers();
+            }
+            mTimerCollection.enableReloadTimer(true);
+        });
     link_inventory_array(state->mInventoryUUID, obj_array, cb);
 
     step.mMembers.erase(step.mMembers.begin() + memberIndex);
@@ -2014,25 +1988,27 @@ void AOEngine::collapseGroupToSingle(AOSet::AOState* state, AOSet::AOAnimationSt
     LLViewerInventoryItem* linkItem = gInventory.getItem(step.mMembers.front().mInventoryUUID);
     if (!linkItem)
     {
-        LL_WARNS("AOEngine") << "last group member link " << step.mMembers.front().mInventoryUUID << " not found, cannot dissolve group " << step.mName << LL_ENDL;
+        LL_WARNS("AOEngine") << "last group member link " << step.mMembers.front().mInventoryUUID << " not found, cannot dissolve group "
+                             << step.mName << LL_ENDL;
         return;
     }
 
-    const LLUUID groupFolderID = step.mInventoryUUID;
-    const std::string sortOrder = llformat("%d", step.mSortOrder);
+    const LLUUID      groupFolderID = step.mInventoryUUID;
+    const std::string sortOrder     = llformat("%d", step.mSortOrder);
 
     LLInventoryObject::const_object_list_t obj_array{ LLConstPointer<LLInventoryObject>(linkItem) };
-    LLPointer<LLInventoryCallback> cb = new LLBoostFuncInventoryCallback([this, groupFolderID, sortOrder](const LLUUID& newItemID)
-    {
-        // only retire the subfolder when the replacement link actually exists
-        if (newItemID.isNull())
+    LLPointer<LLInventoryCallback>         cb = new LLBoostFuncInventoryCallback(
+        [this, groupFolderID, sortOrder](const LLUUID& newItemID)
         {
-            return;
-        }
-        setItemDescription(newItemID, sortOrder);
-        purgeFolder(groupFolderID);
-        mTimerCollection.enableReloadTimer(true);
-    });
+            // only retire the subfolder when the replacement link actually exists
+            if (newItemID.isNull())
+            {
+                return;
+            }
+            setItemDescription(newItemID, sortOrder);
+            purgeFolder(groupFolderID);
+            mTimerCollection.enableReloadTimer(true);
+        });
     link_inventory_array(state->mInventoryUUID, obj_array, cb);
 }
 
@@ -2064,14 +2040,15 @@ std::string AOEngine::createEmptyTrack(AOSet::AOState* state)
     {
         return std::string();
     }
-    std::string trackName = sanitiseFolderName(nextTrackName(state), "Track");
-    bool wasProtected = gSavedPerAccountSettings.getBOOL("LockAOFolders");
+    std::string trackName    = sanitiseFolderName(nextTrackName(state), "Track");
+    bool        wasProtected = gSavedPerAccountSettings.getBOOL("LockAOFolders");
     gSavedPerAccountSettings.setBOOL("LockAOFolders", false);
-    gInventory.createNewCategory(state->mInventoryUUID, LLFolderType::FT_NONE, trackName + ":TR", [this, wasProtected](const LLUUID& new_cat_id)
-    {
-        gSavedPerAccountSettings.setBOOL("LockAOFolders", wasProtected);
-        mTimerCollection.enableReloadTimer(true);
-    });
+    gInventory.createNewCategory(state->mInventoryUUID, LLFolderType::FT_NONE, trackName + ":TR",
+                                 [this, wasProtected](const LLUUID& new_cat_id)
+                                 {
+                                     gSavedPerAccountSettings.setBOOL("LockAOFolders", wasProtected);
+                                     mTimerCollection.enableReloadTimer(true);
+                                 });
     return trackName;
 }
 
@@ -2160,7 +2137,8 @@ bool AOEngine::swapTrackAnimationWithPrevious(AOSet::AOState* state, S32 trackIn
     }
     std::swap(track.mAnimations[memberIndex], track.mAnimations[memberIndex - 1]);
     updateMemberSortOrder(track.mAnimations);
-    if (track.mCurrentAnimationID.notNull() && ((S32)track.mCurrentAnimation == memberIndex || (S32)track.mCurrentAnimation == memberIndex - 1))
+    if (track.mCurrentAnimationID.notNull() &&
+        ((S32)track.mCurrentAnimation == memberIndex || (S32)track.mCurrentAnimation == memberIndex - 1))
     {
         playTrackAnimation(state, trackIndex, -1);
     }
@@ -2180,7 +2158,8 @@ bool AOEngine::swapTrackAnimationWithNext(AOSet::AOState* state, S32 trackIndex,
     }
     std::swap(track.mAnimations[memberIndex], track.mAnimations[memberIndex + 1]);
     updateMemberSortOrder(track.mAnimations);
-    if (track.mCurrentAnimationID.notNull() && ((S32)track.mCurrentAnimation == memberIndex || (S32)track.mCurrentAnimation == memberIndex + 1))
+    if (track.mCurrentAnimationID.notNull() &&
+        ((S32)track.mCurrentAnimation == memberIndex || (S32)track.mCurrentAnimation == memberIndex + 1))
     {
         playTrackAnimation(state, trackIndex, -1);
     }
@@ -2191,9 +2170,9 @@ void AOEngine::setTrackCycle(AOSet::AOState* state, S32 trackIndex, bool cycle)
 {
     if (state && trackIndex >= 0 && trackIndex < (S32)state->mTracks.size())
     {
-        AOSet::AOTrack& track = state->mTracks[trackIndex];
-        bool wasCycling = track.mCycle;
-        track.mCycle = cycle;
+        AOSet::AOTrack& track      = state->mTracks[trackIndex];
+        bool            wasCycling = track.mCycle;
+        track.mCycle               = cycle;
         saveTrack(track);
 
         if (wasCycling && !cycle)
@@ -2271,7 +2250,7 @@ void AOEngine::playTrackAnimation(AOSet::AOState* state, S32 trackIndex, S32 mem
         }
     }
 
-    track.mCurrentAnimation = memberIndex;
+    track.mCurrentAnimation   = memberIndex;
     track.mCurrentAnimationID = animation;
     gAgent.sendAnimationRequest(animation, ANIM_REQUEST_START);
     mAnimationChangedSignal(LLUUID::null);
@@ -2292,7 +2271,7 @@ void AOEngine::playAlwaysAnimation(S32 stepIndex, S32 memberIndex)
     }
 
     AOSet::AOAnimationStep& step = state->mSteps[stepIndex];
-    uuid_vec_t animations;
+    uuid_vec_t              animations;
     if (memberIndex >= 0)
     {
         if (memberIndex >= (S32)step.mMembers.size())
@@ -2338,7 +2317,7 @@ bool AOEngine::findForeignItems(const LLUUID& uuid) const
     bool moved = false;
 
     LLInventoryModel::item_array_t* items;
-    LLInventoryModel::cat_array_t* cats;
+    LLInventoryModel::cat_array_t*  cats;
 
     gInventory.getDirectDescendentsOf(uuid, cats, items);
 
@@ -2485,6 +2464,38 @@ bool AOEngine::removeAnimation(const AOSet* set, AOSet::AOState* state, S32 step
     }
     else
     {
+        // Modificado.
+        auto localAOcontrol = gSavedPerAccountSettings.getControl("LocalAO");
+        if (localAOcontrol && !step.mMembers.empty())
+        {
+            LLSD localAOcontrolValues = localAOcontrol->getValue();
+            auto setName              = set->getName();
+            auto stateName            = state->mName;
+            if (localAOcontrolValues.has(setName) && localAOcontrolValues[setName].has(stateName))
+            {
+                LLSD   stateValues       = localAOcontrolValues[setName][stateName];
+                LLUUID animationToRemove = step.mMembers.front().mAssetUUID;
+                int    eraseIndex        = 0;
+                for (LLSD::array_const_iterator it = stateValues.beginArray(); it != stateValues.endArray(); ++it)
+                {
+                    LLSD localAnimation = *it;
+                    if (animationToRemove == (LLUUID)localAnimation["asset_id"])
+                    {
+                        break;
+                    }
+                    ++eraseIndex;
+                }
+                // The animation may not be stored in LocalAO (nothing to erase in that case).
+                if (eraseIndex < stateValues.size())
+                {
+                    stateValues.erase(eraseIndex);
+                    localAOcontrolValues[setName][stateName] = stateValues;
+                    localAOcontrol->set(localAOcontrolValues);
+                }
+            }
+        }
+        // Fim da modificação.
+
         LLViewerInventoryItem* item = gInventory.getItem(step.mInventoryUUID);
         if (item)
         {
@@ -2502,6 +2513,15 @@ bool AOEngine::removeAnimation(const AOSet* set, AOSet::AOState* state, S32 step
             // this item was not an animation link, move it to lost and found
             if (move)
             {
+                // Modificado.
+                state->mSteps.erase(state->mSteps.begin() + stepIndex);
+                onStepRemoved(state, stepIndex);
+                if (!state->mSteps.empty())
+                {
+                    updateSortOrder(state);
+                }
+                return true;
+                // Fim da modificação.
                 gInventory.changeItemParent(item, gInventory.findCategoryUUIDForType(LLFolderType::FT_LOST_AND_FOUND), false);
                 LLNotificationsUtil::add("AOForeignItemsFound", LLSD());
                 update();
@@ -2525,7 +2545,7 @@ bool AOEngine::removeAnimation(const AOSet* set, AOSet::AOState* state, S32 step
         LL_DEBUGS("AOEngine") << "purging folder " << state->mName << " from inventory because it's empty." << LL_ENDL;
 
         LLInventoryModel::item_array_t* items;
-        LLInventoryModel::cat_array_t* cats;
+        LLInventoryModel::cat_array_t*  cats;
         gInventory.getDirectDescendentsOf(set->getInventoryUUID(), cats, items);
 
         if (cats)
@@ -2590,6 +2610,21 @@ bool AOEngine::swapWithPrevious(AOSet::AOState* state, S32 stepIndex, S32 member
     std::swap(state->mSteps[stepIndex], state->mSteps[stepIndex - 1]);
     updateSortOrder(state);
 
+    // Modificado. In order to fix bold/highlighted animations in the AO list.
+    // The current animation index follows the moved animation, otherwise the animation that took its place would start playing.
+    if (isStatePlaying(state))
+    {
+        if (state->mCurrentAnimation == static_cast<U32>(stepIndex))
+        {
+            state->mCurrentAnimation = static_cast<U32>(stepIndex - 1);
+        }
+        else if (state->mCurrentAnimation == static_cast<U32>(stepIndex - 1))
+        {
+            state->mCurrentAnimation = static_cast<U32>(stepIndex);
+        }
+    }
+    // Fim da modificação.
+
     if (state->mCurrentAnimation == static_cast<U32>(stepIndex) || state->mCurrentAnimation == static_cast<U32>(stepIndex - 1))
     {
         syncPlayingStep(state);
@@ -2625,6 +2660,21 @@ bool AOEngine::swapWithNext(AOSet::AOState* state, S32 stepIndex, S32 memberInde
     std::swap(state->mSteps[stepIndex], state->mSteps[stepIndex + 1]);
     updateSortOrder(state);
 
+    // Modificado. In order to fix bold/highlighted animations in the AO list.
+    // The current animation index follows the moved animation, otherwise the animation that took its place would start playing.
+    if (isStatePlaying(state))
+    {
+        if (state->mCurrentAnimation == static_cast<U32>(stepIndex))
+        {
+            state->mCurrentAnimation = static_cast<U32>(stepIndex + 1);
+        }
+        else if (state->mCurrentAnimation == static_cast<U32>(stepIndex + 1))
+        {
+            state->mCurrentAnimation = static_cast<U32>(stepIndex);
+        }
+    }
+    // Fim da modificação.
+
     if (state->mCurrentAnimation == static_cast<U32>(stepIndex) || state->mCurrentAnimation == static_cast<U32>(stepIndex + 1))
     {
         syncPlayingStep(state);
@@ -2642,7 +2692,7 @@ bool AOEngine::readAnimationLinks(const LLUUID& categoryID, std::vector<AOSet::A
         return false;
     }
     LLInventoryModel::item_array_t* items;
-    LLInventoryModel::cat_array_t* dummy;
+    LLInventoryModel::cat_array_t*  dummy;
 
     gInventory.getDirectDescendentsOf(categoryID, dummy, items);
 
@@ -2650,14 +2700,13 @@ bool AOEngine::readAnimationLinks(const LLUUID& categoryID, std::vector<AOSet::A
     {
         for (const auto& item : *items)
         {
-            LL_DEBUGS("AOEngine") << "Found animation link " << item->LLInventoryItem::getName()
-                << " desc " << item->LLInventoryItem::getDescription()
-                << " asset " << item->getAssetUUID() << LL_ENDL;
+            LL_DEBUGS("AOEngine") << "Found animation link " << item->LLInventoryItem::getName() << " desc "
+                                  << item->LLInventoryItem::getDescription() << " asset " << item->getAssetUUID() << LL_ENDL;
 
             AOSet::AOAnimation anim;
-            anim.mName = item->getName();
+            anim.mName          = item->getName();
             anim.mInventoryUUID = item->getUUID();
-            anim.mOriginalUUID = item->getLinkedUUID();
+            anim.mOriginalUUID  = item->getLinkedUUID();
             anim.mAssetUUID.setNull();
 
             // if we can find the original animation already right here, save its asset ID, otherwise this will
@@ -2709,8 +2758,8 @@ bool AOEngine::readAnimationLinks(const LLUUID& categoryID, std::vector<AOSet::A
 bool AOEngine::reloadStateAnimations(AOSet* set, AOSet::AOState* state)
 {
     LLInventoryModel::item_array_t* dummyItems;
-    LLInventoryModel::cat_array_t* cats;
-    bool allComplete = true;
+    LLInventoryModel::cat_array_t*  cats;
+    bool                            allComplete = true;
     state->mSteps.clear();
     state->mTracks.clear();
 
@@ -2743,10 +2792,10 @@ bool AOEngine::reloadStateAnimations(AOSet* set, AOSet::AOState* state)
     for (auto& anim : directLinks)
     {
         AOSet::AOAnimationStep step;
-        step.mName = anim.mName;
+        step.mName          = anim.mName;
         step.mInventoryUUID = anim.mInventoryUUID;
-        step.mSortOrder = anim.mSortOrder;
-        step.mIsGroup = false;
+        step.mSortOrder     = anim.mSortOrder;
+        step.mIsGroup       = false;
         step.mMembers.emplace_back(std::move(anim));
         insertStep(std::move(step));
     }
@@ -2778,7 +2827,7 @@ bool AOEngine::reloadStateAnimations(AOSet* set, AOSet::AOState* state)
             if (isTrack)
             {
                 AOSet::AOTrack track;
-                track.mName = params[0];
+                track.mName          = params[0];
                 track.mInventoryUUID = cat->getUUID();
 
                 for (size_t num = 1; num < params.size(); ++num)
@@ -2817,10 +2866,10 @@ bool AOEngine::reloadStateAnimations(AOSet* set, AOSet::AOState* state)
             else
             {
                 AOSet::AOAnimationStep step;
-                step.mName = params[0];
+                step.mName          = params[0];
                 step.mInventoryUUID = cat->getUUID();
-                step.mIsGroup = true;
-                step.mSortOrder = -1;
+                step.mIsGroup       = true;
+                step.mSortOrder     = -1;
 
                 for (size_t num = 1; num < params.size(); ++num)
                 {
@@ -2874,7 +2923,7 @@ bool AOEngine::reloadStateAnimations(AOSet* set, AOSet::AOState* state)
                 if (member.mAssetUUID == currentStateAnimId)
                 {
                     state->mCurrentAnimation = static_cast<U32>(stepIndex);
-                    found = true;
+                    found                    = true;
                     break;
                 }
             }
@@ -2887,6 +2936,47 @@ bool AOEngine::reloadStateAnimations(AOSet* set, AOSet::AOState* state)
 
     return allComplete;
 }
+
+// Modificado.
+void AOEngine::updateLocalState(AOSet::AOState* state, std::string setName)
+{
+    auto localAOcontrol = gSavedPerAccountSettings.getControl("LocalAO");
+    if (localAOcontrol)
+    {
+        auto stateName            = state->mName;
+        auto localAOcontrolValues = localAOcontrol->getValue();
+        if (localAOcontrolValues.has(setName) && localAOcontrolValues[setName].has(stateName))
+        {
+            LLSD stateValues = localAOcontrolValues[setName][stateName];
+            state->mSteps.clear();
+            for (LLSD::array_const_iterator it = stateValues.beginArray(); it != stateValues.endArray(); ++it)
+            {
+                LLSD               localAnimation            = *it;
+                std::string        localAnimationName        = localAnimation["name"];
+                LLUUID             localAnimationAssetId     = localAnimation["asset_id"];
+                LLUUID             localAnimationInventoryId = localAnimation["inventory_id"];
+                LLUUID             localAnimationOriginalId  = localAnimation["original_id"];
+                S32                localAnimationSortOrder   = localAnimation["sort_order"];
+                AOSet::AOAnimation anim;
+                anim.mName          = localAnimationName;
+                anim.mAssetUUID     = localAnimationAssetId;
+                anim.mInventoryUUID = localAnimationInventoryId;
+                anim.mOriginalUUID  = localAnimationOriginalId;
+                anim.mSortOrder     = localAnimationSortOrder;
+
+                // The animations stored in LocalAO are always single steps (groups and tracks are folders in the AO inventory folder).
+                AOSet::AOAnimationStep step;
+                step.mName          = anim.mName;
+                step.mInventoryUUID = anim.mInventoryUUID;
+                step.mSortOrder     = anim.mSortOrder;
+                step.mIsGroup       = false;
+                step.mMembers.emplace_back(std::move(anim));
+                state->mSteps.emplace_back(std::move(step));
+            }
+        }
+    }
+}
+// Fim da modificação.
 
 void AOEngine::update()
 {
@@ -2908,7 +2998,7 @@ void AOEngine::update()
         LLNotificationsUtil::add("AOForeignItemsFound", LLSD());
     }
 
-    LLInventoryModel::cat_array_t* categories;
+    LLInventoryModel::cat_array_t*  categories;
     LLInventoryModel::item_array_t* items;
 
     bool allComplete = true;
@@ -2937,13 +3027,19 @@ void AOEngine::update()
                 continue;
             }
 
-            auto setName{ params[0] };
+            auto   setName{ params[0] };
             AOSet* newSet = getSetByName(setName);
             if (!newSet)
             {
                 LL_DEBUGS("AOEngine") << "Adding set " << setFolderName << " to AO." << LL_ENDL;
                 newSet = new AOSet(currentCategory->getUUID());
                 newSet->setName(setName);
+                // Modificado.
+                for (const auto& stateName : newSet->mStateNames)
+                {
+                    updateLocalState(newSet->getStateByName(stateName), newSet->getName());
+                }
+                // Fim da modificação.
                 mSets.emplace_back(newSet);
                 setsToWrite.emplace_back(currentCategory->getUUID(), newSet);
             }
@@ -3147,9 +3243,7 @@ const std::string AOEngine::getCurrentSetName() const
 }
 
 const AOSet* AOEngine::getDefaultSet() const
-{
-    return mDefaultSet;
-}
+{ return mDefaultSet; }
 
 void AOEngine::selectSet(AOSet* set)
 {
@@ -3186,9 +3280,7 @@ AOSet* AOEngine::selectSetByName(std::string_view name)
 }
 
 const std::vector<AOSet*> AOEngine::getSetList() const
-{
-    return mSets;
-}
+{ return mSets; }
 
 void AOEngine::saveSet(const AOSet* set)
 {
@@ -3203,17 +3295,17 @@ void AOEngine::saveSet(const AOSet* set)
         setParams += ":**";
     }
 
-/*
-    // This works fine, but LL seems to have added a few helper functions in llinventoryfunctions.h
-    // so let's make use of them. This code is just for reference
+    /*
+        // This works fine, but LL seems to have added a few helper functions in llinventoryfunctions.h
+        // so let's make use of them. This code is just for reference
 
-    LLViewerInventoryCategory* cat=gInventory.getCategory(set->getInventoryUUID());
-    LL_WARNS("AOEngine") << cat << LL_ENDL;
-    cat->rename(setParams);
-    cat->updateServer(false);
-    gInventory.addChangedMask(LLInventoryObserver::LABEL, cat->getUUID());
-    gInventory.notifyObservers();
-*/
+        LLViewerInventoryCategory* cat=gInventory.getCategory(set->getInventoryUUID());
+        LL_WARNS("AOEngine") << cat << LL_ENDL;
+        cat->rename(setParams);
+        cat->updateServer(false);
+        gInventory.addChangedMask(LLInventoryObserver::LABEL, cat->getUUID());
+        gInventory.notifyObservers();
+    */
     bool wasProtected = gSavedPerAccountSettings.getBOOL("LockAOFolders");
     gSavedPerAccountSettings.setBOOL("LockAOFolders", false);
     rename_category(&gInventory, set->getInventoryUUID(), setParams);
@@ -3273,8 +3365,8 @@ std::string AOEngine::getStateFolderName(const AOSet::AOState* state) const
 
 void AOEngine::saveState(const AOSet::AOState* state)
 {
-    std::string stateParams = getStateFolderName(state);
-    bool wasProtected = gSavedPerAccountSettings.getBOOL("LockAOFolders");
+    std::string stateParams  = getStateFolderName(state);
+    bool        wasProtected = gSavedPerAccountSettings.getBOOL("LockAOFolders");
     gSavedPerAccountSettings.setBOOL("LockAOFolders", false);
     rename_category(&gInventory, state->mInventoryUUID, stateParams);
     gSavedPerAccountSettings.setBOOL("LockAOFolders", wasProtected);
@@ -3458,8 +3550,8 @@ void AOEngine::setDisableMouselookStands(AOSet* set, bool disabled)
 void AOEngine::setCycle(AOSet::AOState* state, bool cycle)
 {
     bool wasCycling = state->mCycle;
-    state->mCycle = cycle;
-    state->mDirty = true;
+    state->mCycle   = cycle;
+    state->mDirty   = true;
 
     // without cycling the first step plays, don't stay parked where the cycle stopped
     if (wasCycling && !cycle)
@@ -3477,13 +3569,13 @@ void AOEngine::setCycle(AOSet::AOState* state, bool cycle)
 void AOEngine::setRandomize(AOSet::AOState* state, bool randomize)
 {
     state->mRandom = randomize;
-    state->mDirty = true;
+    state->mDirty  = true;
 }
 
 void AOEngine::setCycleTime(AOSet::AOState* state, F32 time)
 {
     state->mCycleTime = time;
-    state->mDirty = true;
+    state->mDirty     = true;
     if (state == mActiveAlwaysState)
     {
         refreshAlwaysTimers();
@@ -3509,7 +3601,7 @@ void AOEngine::tick()
     }
     else
     {
-        LLInventoryModel::cat_array_t* categories;
+        LLInventoryModel::cat_array_t*  categories;
         LLInventoryModel::item_array_t* items;
         gInventory.getDirectDescendentsOf(categoryID, categories, items);
         LL_DEBUGS("AOEngine") << "cat " << categories->size() << " items " << items->size() << LL_ENDL;
@@ -3561,22 +3653,20 @@ bool AOEngine::importNotecard(const LLInventoryItem* item)
             mImportSet = new AOSet(item->getParentUUID());
             mImportSet->setName(item->getName());
 
-            LLUUID* newUUID = new LLUUID(item->getAssetUUID());
+            LLUUID*      newUUID = new LLUUID(item->getAssetUUID());
             const LLHost sourceSim;
 
-            gAssetStorage->getInvItemAsset(
-                sourceSim,
-                gAgentID,
-                gAgentSessionID,
-                item->getPermissions().getOwner(),
-                LLUUID::null,
-                item->getUUID(),
-                item->getAssetUUID(),
-                item->getType(),
-                &onNotecardLoadComplete,
-                (void*) newUUID,
-                true
-            );
+            gAssetStorage->getInvItemAsset(sourceSim,
+                                           gAgentID,
+                                           gAgentSessionID,
+                                           item->getPermissions().getOwner(),
+                                           LLUUID::null,
+                                           item->getUUID(),
+                                           item->getAssetUUID(),
+                                           item->getType(),
+                                           &onNotecardLoadComplete,
+                                           (void*)newUUID,
+                                           true);
 
             return true;
         }
@@ -3585,8 +3675,7 @@ bool AOEngine::importNotecard(const LLInventoryItem* item)
 }
 
 // static
-void AOEngine::onNotecardLoadComplete(const LLUUID& assetUUID, LLAssetType::EType type,
-                                            void* userdata, S32 status, LLExtStat extStatus)
+void AOEngine::onNotecardLoadComplete(const LLUUID& assetUUID, LLAssetType::EType type, void* userdata, S32 status, LLExtStat extStatus)
 {
     if (status != LL_ERR_NOERR)
     {
@@ -3600,8 +3689,8 @@ void AOEngine::onNotecardLoadComplete(const LLUUID& assetUUID, LLAssetType::ETyp
 
     LLFileSystem file(assetUUID, type, LLFileSystem::READ);
 
-    S32 notecardSize = file.getSize();
-    char* buffer = new char[notecardSize + 1];
+    S32   notecardSize   = file.getSize();
+    char* buffer         = new char[notecardSize + 1];
     buffer[notecardSize] = 0;
 
     if (file.read((U8*)buffer, notecardSize))
@@ -3636,11 +3725,10 @@ void AOEngine::parseNotecard(const char* buffer)
     std::vector<std::string> lines;
     LLStringUtil::getTokens(text, lines, "\n");
 
-    auto it = std::find_if(lines.begin(), lines.end(), [](const std::string& line) {
-        return line.find("Text length ") == 0;
-    });
+    auto it = std::find_if(lines.begin(), lines.end(), [](const std::string& line) { return line.find("Text length ") == 0; });
 
-    if (it == lines.end()) {
+    if (it == lines.end())
+    {
         // Line not found
         LLNotificationsUtil::add("AOImportNoText", LLSD());
         delete mImportSet;
@@ -3663,8 +3751,8 @@ void AOEngine::parseNotecard(const char* buffer)
         return;
     }
 
-    std::map<std::string, LLUUID> animationMap;
-    LLInventoryModel::cat_array_t* dummy;
+    std::map<std::string, LLUUID>   animationMap;
+    LLInventoryModel::cat_array_t*  dummy;
     LLInventoryModel::item_array_t* items;
 
     gInventory.getDirectDescendentsOf(mImportSet->getInventoryUUID(), dummy, items);
@@ -3726,7 +3814,7 @@ void AOEngine::parseNotecard(const char* buffer)
             continue;
         }
 
-        std::string animationLine = line.substr(endTag + 1);
+        std::string              animationLine = line.substr(endTag + 1);
         std::vector<std::string> stepList;
         LLStringUtil::getTokens(animationLine, stepList, "|");
 
@@ -3745,7 +3833,7 @@ void AOEngine::parseNotecard(const char* buffer)
                     continue;
                 }
                 AOSet::AOAnimation animation;
-                animation.mName = animationName;
+                animation.mName          = animationName;
                 animation.mInventoryUUID = animationMap[animation.mName];
                 if (animation.mInventoryUUID.isNull())
                 {
@@ -3763,7 +3851,7 @@ void AOEngine::parseNotecard(const char* buffer)
                 continue;
             }
             step.mIsGroup = step.mMembers.size() > 1;
-            step.mName = step.mIsGroup ? nextGroupName(newState) : step.mMembers.front().mName;
+            step.mName    = step.mIsGroup ? nextGroupName(newState) : step.mMembers.front().mName;
             newState->mSteps.emplace_back(std::move(step));
             isValid = true;
         }
@@ -3810,22 +3898,23 @@ void AOEngine::processImportState(AOSet::AOState* state)
             continue;
         }
 
-        std::string groupName = sanitiseFolderName(step.mName, "Group") + llformat(":OR%d", step.mSortOrder);
-        std::vector<AOSet::AOAnimation> members = std::move(step.mMembers);
+        std::string                     groupName = sanitiseFolderName(step.mName, "Group") + llformat(":OR%d", step.mSortOrder);
+        std::vector<AOSet::AOAnimation> members   = std::move(step.mMembers);
 
         LL_DEBUGS("AOEngine") << "creating group subfolder " << groupName << LL_ENDL;
-        gInventory.createNewCategory(state->mInventoryUUID, LLFolderType::FT_NONE, groupName, [this, members](const LLUUID& new_cat_id)
-        {
-            for (S32 memberIndex = static_cast<S32>(members.size()) - 1; memberIndex >= 0; --memberIndex)
-            {
-                if (!createAnimationLink(new_cat_id, gInventory.getItem(members[memberIndex].mInventoryUUID)))
-                {
-                    LLSD args;
-                    args["NAME"] = members[memberIndex].mName;
-                    LLNotificationsUtil::add("AOImportLinkFailed", args);
-                }
-            }
-        });
+        gInventory.createNewCategory(state->mInventoryUUID, LLFolderType::FT_NONE, groupName,
+                                     [this, members](const LLUUID& new_cat_id)
+                                     {
+                                         for (S32 memberIndex = static_cast<S32>(members.size()) - 1; memberIndex >= 0; --memberIndex)
+                                         {
+                                             if (!createAnimationLink(new_cat_id, gInventory.getItem(members[memberIndex].mInventoryUUID)))
+                                             {
+                                                 LLSD args;
+                                                 args["NAME"] = members[memberIndex].mName;
+                                                 LLNotificationsUtil::add("AOImportLinkFailed", args);
+                                             }
+                                         }
+                                     });
     }
 
     for (S32 trackIndex = static_cast<S32>(state->mTracks.size()) - 1; trackIndex >= 0; --trackIndex)
@@ -3834,22 +3923,23 @@ void AOEngine::processImportState(AOSet::AOState* state)
         state->mTracks.erase(state->mTracks.begin() + trackIndex);
 
         track.mInventoryUUID.setNull();
-        std::string trackName = getTrackFolderName(track);
-        std::vector<AOSet::AOAnimation> members = std::move(track.mAnimations);
+        std::string                     trackName = getTrackFolderName(track);
+        std::vector<AOSet::AOAnimation> members   = std::move(track.mAnimations);
 
         LL_DEBUGS("AOEngine") << "creating track subfolder " << trackName << LL_ENDL;
-        gInventory.createNewCategory(state->mInventoryUUID, LLFolderType::FT_NONE, trackName, [this, members](const LLUUID& new_cat_id)
-        {
-            for (S32 memberIndex = static_cast<S32>(members.size()) - 1; memberIndex >= 0; --memberIndex)
-            {
-                if (!createAnimationLink(new_cat_id, gInventory.getItem(members[memberIndex].mInventoryUUID)))
-                {
-                    LLSD args;
-                    args["NAME"] = members[memberIndex].mName;
-                    LLNotificationsUtil::add("AOImportLinkFailed", args);
-                }
-            }
-        });
+        gInventory.createNewCategory(state->mInventoryUUID, LLFolderType::FT_NONE, trackName,
+                                     [this, members](const LLUUID& new_cat_id)
+                                     {
+                                         for (S32 memberIndex = static_cast<S32>(members.size()) - 1; memberIndex >= 0; --memberIndex)
+                                         {
+                                             if (!createAnimationLink(new_cat_id, gInventory.getItem(members[memberIndex].mInventoryUUID)))
+                                             {
+                                                 LLSD args;
+                                                 args["NAME"] = members[memberIndex].mName;
+                                                 LLNotificationsUtil::add("AOImportLinkFailed", args);
+                                             }
+                                         }
+                                     });
     }
 }
 
@@ -3858,10 +3948,7 @@ void AOEngine::processImport(bool from_timer)
     if (mImportSet->getInventoryUUID().isNull())
     {
         // create new inventory folder for this AO set, the next timer tick should pick it up
-        addSet(getSetFolderName(mImportSet), [this](const LLUUID& new_cat_id)
-        {
-            mImportSet->setInventoryUUID(new_cat_id);
-        }, false);
+        addSet(getSetFolderName(mImportSet), [this](const LLUUID& new_cat_id) { mImportSet->setInventoryUUID(new_cat_id); }, false);
 
         mImportRetryCount++;
 
@@ -3901,12 +3988,13 @@ void AOEngine::processImport(bool from_timer)
 
             if (state->mInventoryUUID.isNull())
             {
-                gInventory.createNewCategory(mImportSet->getInventoryUUID(), LLFolderType::FT_NONE, getStateFolderName(state), [this, state](const LLUUID& new_cat_id)
-                {
-                    LL_DEBUGS("AOEngine") << "new_cat_id: " << new_cat_id << LL_ENDL;
-                    state->mInventoryUUID = new_cat_id;
-                    processImportState(state);
-                });
+                gInventory.createNewCategory(mImportSet->getInventoryUUID(), LLFolderType::FT_NONE, getStateFolderName(state),
+                                             [this, state](const LLUUID& new_cat_id)
+                                             {
+                                                 LL_DEBUGS("AOEngine") << "new_cat_id: " << new_cat_id << LL_ENDL;
+                                                 state->mInventoryUUID = new_cat_id;
+                                                 processImportState(state);
+                                             });
             }
             else
             {
@@ -3918,7 +4006,8 @@ void AOEngine::processImport(bool from_timer)
     if (allComplete)
     {
         mTimerCollection.enableImportTimer(false);
-        mOldImportSets.push_back(mImportSet); //<ND/> FIRE-3801; Cannot delete here, or LLInstanceTracker gets upset. Just remember and delete mOldImportSets once we can.
+        mOldImportSets.push_back(mImportSet); //<ND/> FIRE-3801; Cannot delete here, or LLInstanceTracker gets upset. Just remember and
+                                              //delete mOldImportSets once we can.
         mImportSet = nullptr;
         reload(from_timer);
         LLNotificationsUtil::add("AOImportComplete");
@@ -3926,9 +4015,7 @@ void AOEngine::processImport(bool from_timer)
 }
 
 const LLUUID& AOEngine::getAOFolder() const
-{
-    return mAOFolder;
-}
+{ return mAOFolder; }
 
 void AOEngine::onRegionChange()
 {
@@ -3949,14 +4036,11 @@ void AOEngine::onRegionChange()
 
     // FIRE-35825: Transient animations (ground sit, jump, landing, standing up) are managed by the
     // simulator's own agent state. After a region change, reset to standing to avoid getting stuck.
-    if (mLastMotion == ANIM_AGENT_SIT_GROUND ||
-        mLastMotion == ANIM_AGENT_SIT_GROUND_CONSTRAINED ||
-        mLastMotion == ANIM_AGENT_PRE_JUMP ||
-        mLastMotion == ANIM_AGENT_STANDUP ||
-        mLastMotion == ANIM_AGENT_LAND ||
-        mLastMotion == ANIM_AGENT_MEDIUM_LAND)
+    if (mLastMotion == ANIM_AGENT_SIT_GROUND || mLastMotion == ANIM_AGENT_SIT_GROUND_CONSTRAINED || mLastMotion == ANIM_AGENT_PRE_JUMP ||
+        mLastMotion == ANIM_AGENT_STANDUP || mLastMotion == ANIM_AGENT_LAND || mLastMotion == ANIM_AGENT_MEDIUM_LAND)
     {
-        LL_DEBUGS("AOEngine") << "not restarting transient motion " << gAnimLibrary.animationName(mLastMotion) << " on region change" << LL_ENDL;
+        LL_DEBUGS("AOEngine") << "not restarting transient motion " << gAnimLibrary.animationName(mLastMotion) << " on region change"
+                              << LL_ENDL;
         setLastMotion(ANIM_AGENT_STAND);
         return;
     }
@@ -4007,10 +4091,12 @@ void AOEngine::updatePersistedStateAnimations()
     for (S32 index = 0; index < AOSet::AOSTATES_MAX; ++index)
     {
         // store the active step's first member asset as the shadow id
-        if (auto state = mCurrentSet->getState(index); state && state->mCurrentAnimation < state->mSteps.size() && !state->mSteps[state->mCurrentAnimation].mMembers.empty())
+        if (auto state = mCurrentSet->getState(index);
+            state && state->mCurrentAnimation < state->mSteps.size() && !state->mSteps[state->mCurrentAnimation].mMembers.empty())
         {
-            LL_DEBUGS("AOEngine") << "Storing current animation for state " << index << ": Step index " << state->mCurrentAnimation << LL_ENDL;
-            LLUUID shadow_id{ state->mSteps[state->mCurrentAnimation].mMembers.front().mAssetUUID };
+            LL_DEBUGS("AOEngine") << "Storing current animation for state " << index << ": Step index " << state->mCurrentAnimation
+                                  << LL_ENDL;
+            LLUUID      shadow_id{ state->mSteps[state->mCurrentAnimation].mMembers.front().mAssetUUID };
             LLXORCipher cipher(ENCRYPTION_MAGIC_ID.mData, UUID_BYTES);
             cipher.encrypt(shadow_id.mData, UUID_BYTES);
             currentAnimations.insert(state->mName, shadow_id);
@@ -4028,12 +4114,8 @@ void AOEngine::updatePersistedStateAnimations()
 
 // ----------------------------------------------------
 
-AOSitCancelTimer::AOSitCancelTimer()
-:   LLEventTimer(0.1f),
-    mTickCount(0)
-{
-    mEventTimer.stop();
-}
+AOSitCancelTimer::AOSitCancelTimer() : LLEventTimer(0.1f), mTickCount(0)
+{ mEventTimer.stop(); }
 
 void AOSitCancelTimer::oneShot()
 {
@@ -4042,9 +4124,7 @@ void AOSitCancelTimer::oneShot()
 }
 
 void AOSitCancelTimer::stop()
-{
-    mEventTimer.stop();
-}
+{ mEventTimer.stop(); }
 
 bool AOSitCancelTimer::tick()
 {
@@ -4059,15 +4139,13 @@ bool AOSitCancelTimer::tick()
 
 // ----------------------------------------------------
 
-AOTimerCollection::AOTimerCollection()
-:   LLEventTimer(INVENTORY_POLLING_INTERVAL),
+AOTimerCollection::AOTimerCollection() :
+    LLEventTimer(INVENTORY_POLLING_INTERVAL),
     mInventoryTimer(true),
     mSettingsTimer(false),
     mReloadTimer(false),
     mImportTimer(false)
-{
-    updateTimers();
-}
+{ updateTimers(); }
 
 bool AOTimerCollection::tick()
 {
@@ -4134,10 +4212,7 @@ void AOTimerCollection::updateTimers()
     }
 }
 
-AOTrackTimer::AOTrackTimer(S32 stateEnum, S32 trackIndex, F32 period)
-:   LLEventTimer(period),
-    mStateEnum(stateEnum),
-    mTrackIndex(trackIndex)
+AOTrackTimer::AOTrackTimer(S32 stateEnum, S32 trackIndex, F32 period) : LLEventTimer(period), mStateEnum(stateEnum), mTrackIndex(trackIndex)
 {
 }
 

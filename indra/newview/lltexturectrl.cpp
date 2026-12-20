@@ -626,6 +626,7 @@ bool LLFloaterTexturePicker::postBuild()
 
     mDefaultBtn = getChild<LLButton>("Default");
     mNoneBtn = getChild<LLButton>("None");
+    mOpenBtn    = getChild<LLButton>("Open"); // Modificado.
     mBlankBtn = getChild<LLButton>("Blank");
     mPipetteBtn = getChild<LLButton>("Pipette");
     mSelectBtn = getChild<LLButton>("Select");
@@ -638,6 +639,7 @@ bool LLFloaterTexturePicker::postBuild()
     mDefaultBtn->setClickedCallback(boost::bind(LLFloaterTexturePicker::onBtnSetToDefault,this));
     mNoneBtn->setClickedCallback(boost::bind(LLFloaterTexturePicker::onBtnNone, this));
     mBlankBtn->setClickedCallback(boost::bind(LLFloaterTexturePicker::onBtnBlank, this));
+    mOpenBtn->setClickedCallback(boost::bind(LLFloaterTexturePicker::onBtnOpen, this)); // Modificado.
     mPipetteBtn->setCommitCallback(boost::bind(&LLFloaterTexturePicker::onBtnPipette, this));
     mSelectBtn->setClickedCallback(boost::bind(LLFloaterTexturePicker::onBtnSelect, this));
     mCancelBtn->setClickedCallback(boost::bind(LLFloaterTexturePicker::onBtnCancel, this));
@@ -1123,6 +1125,26 @@ void LLFloaterTexturePicker::onBtnNone(void* userdata)
     // Deselect in case inventory has a selected item with null id
     self->mInventoryPanel->getRootFolder()->clearSelection();
     self->commitIfImmediateSet();
+}
+
+// Modificado.
+void LLFloaterTexturePicker::onBtnOpen(void* userdata)
+{
+    LLFloaterTexturePicker* self      = (LLFloaterTexturePicker*)userdata;
+    LLUUID                  textureID = self->getAssetID();
+    if (textureID != LLUUID::null)
+    {
+        std::string previewTextureName = "preview_texture";
+        LLFloater*  previewTexture     = LLFloaterReg::findInstance(previewTextureName, textureID);
+        if (previewTexture)
+        {
+            previewTexture->setFocus(TRUE);
+        }
+        else
+        {
+            LLFloaterReg::showInstance(previewTextureName, textureID, TRUE);
+        }
+    }
 }
 
 

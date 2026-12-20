@@ -1038,6 +1038,25 @@ LLUUID LLInventoryModel::findCategoryByName(std::string_view name)
     return LLUUID::null;
 }
 
+// Modificado.
+LLUUID LLInventoryModel::findSubCategoryByName(std::string name, LLUUID folderID)
+{
+    if (folderID.notNull())
+    {
+        if (auto cats = get_ptr_in_map(mParentChildCategoryTree, folderID); cats)
+        {
+            for (const auto& cat : *cats)
+            {
+                if (cat->getName() == name)
+                {
+                    return cat->getUUID();
+                }
+            }
+        }
+    }
+    return LLUUID::null;
+}
+
 // Convenience function to create a new category. You could call
 // updateCategory() with a newly generated UUID category, but this
 // version will take care of details like what the name should be
@@ -2854,6 +2873,27 @@ void LLInventoryModel::addItem(LLViewerInventoryItem* item)
             addBacklinkInfo(link_id, target_id);
         }
         mItemMap[item->getUUID()] = item;
+    }
+}
+
+// Modificado.
+void LLInventoryModel::addLocalItem(LLViewerInventoryItem* item, LLUUID folderID)
+{
+    LLPointer<LLViewerInventoryItem> new_item = new LLViewerInventoryItem(item);
+    addItem(new_item);
+    new_item->setParent(folderID);
+    std::vector<LLPointer<LLViewerInventoryItem>>* item_array = get_ptr_in_map(mParentChildItemTree, folderID);
+    if (item_array)
+    {
+        LLInventoryModel::LLCategoryUpdate update(folderID, 1);
+        accountForUpdate(update);
+
+        // *FIX: bit of a hack to call update server from here...
+        new_item->updateParentOnServer(FALSE);
+        item_array->push_back(new_item);
+        U32 mask = LLInventoryObserver::NONE;
+        mask |= LLInventoryObserver::ADD;
+        addChangedMask(mask, new_item->getUUID());
     }
 }
 

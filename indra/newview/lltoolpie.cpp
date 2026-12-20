@@ -97,6 +97,7 @@ LLToolPie::LLToolPie()
     mMouseSteerX(-1),
     mMouseSteerY(-1),
     mClickAction(0),
+    mAutoClickThread(LLUUID::null, 2000), // Modificado.
     mClickActionBuyEnabled( true ),
     mClickActionPayEnabled( true ),
     mDoubleClickTimer()
@@ -482,6 +483,23 @@ bool LLToolPie::handleLeftClickPick()
         //LLToolGrab::getInstance()->setClickedInMouselook(gAgentCamera.cameraMouselook());
         // </FS:Ansariel>
         LLToolMgr::getInstance()->getCurrentToolset()->selectTool( LLToolGrab::getInstance() );
+        // Modificado.
+        if (AutoClick::sIsAutoClickOn)
+        {
+            if (AutoClick::sIsAutoClickStarted)
+            {
+                AutoClick::sIsAutoClickStarted = false;
+                return FALSE;
+            }
+            if (!mAutoClickThread.isStopped())
+            {
+                mAutoClickThread.shutdown();
+            }
+            mAutoClickThread.setObjectID(mPick.mObjectID);
+            mAutoClickThread.start();
+            return FALSE;
+        }
+        // Fim desta modificação.
         return LLToolGrab::getInstance()->handleObjectHit( mPick );
     }
 
@@ -2779,6 +2797,13 @@ LLToolPie::~LLToolPie()
         itr->disconnect();
         ++itr;
     }
+    // Modificado.
+    if (!mAutoClickThread.isStopped())
+    {
+        AutoClick::sIsAutoClickOn = false;
+        mAutoClickThread.shutdown();
+    }
+    // Fim da modificação.
 }
 // </FS:ND>
 

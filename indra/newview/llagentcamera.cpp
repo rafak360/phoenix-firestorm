@@ -3023,20 +3023,24 @@ void LLAgentCamera::setFocusGlobal(const LLVector3d& focus, const LLUUID &object
 
             startCameraAnimation();
 
-            if (focus_obj)
+            if (!AutoLookAtTarget::sIsActive) // Modificado.
             {
-                if (focus_obj->isAvatar())
+                if (focus_obj)
                 {
-                    setLookAt(LOOKAT_TARGET_FOCUS, focus_obj);
+                    if (focus_obj->isAvatar())
+                    {
+                        setLookAt(LOOKAT_TARGET_FOCUS, focus_obj);
+                    }
+                    else
+                    {
+                        setLookAt(LOOKAT_TARGET_FOCUS, focus_obj,
+                                  (gAgent.getPosAgentFromGlobal(focus) - focus_obj->getRenderPosition()) * ~focus_obj->getRenderRotation());
+                    }
                 }
                 else
                 {
-                    setLookAt(LOOKAT_TARGET_FOCUS, focus_obj, (gAgent.getPosAgentFromGlobal(focus) - focus_obj->getRenderPosition()) * ~focus_obj->getRenderRotation());
+                    setLookAt(LOOKAT_TARGET_FOCUS, NULL, gAgent.getPosAgentFromGlobal(mFocusTargetGlobal));
                 }
-            }
-            else
-            {
-                setLookAt(LOOKAT_TARGET_FOCUS, NULL, gAgent.getPosAgentFromGlobal(mFocusTargetGlobal));
             }
         }
     }
