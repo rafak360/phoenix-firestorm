@@ -95,6 +95,7 @@ private:
     LLVector3                   mTargetPos;
     F32                         mLastSendTime;
     LLAttentionSet*             mAttentions;
+    U32                         mMulticoloredLookAtTargetIndex; // Modificado.
 };
 
 #endif // LL_LLHUDEFFECTLOOKAT_H

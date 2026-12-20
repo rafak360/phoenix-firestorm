@@ -225,5 +225,14 @@
          layout="topleft"
          help_topic="preferences_backup_tab"
          name="backup" />
+        <!-- Modificado. -->
+        <panel
+         class="panel_preference_chatbot"
+         filename="panel_preferences_chatbot.xml"
+         label="ChatGPT"
+         layout="topleft"
+         help_topic="preferences_chatbot_tab"
+         name="chatbot" />
+        <!-- Fim da modificação. -->
     </tab_container>
 </floater>

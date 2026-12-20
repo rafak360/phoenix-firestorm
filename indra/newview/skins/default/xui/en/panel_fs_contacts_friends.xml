@@ -96,6 +96,13 @@
 				 image="Permission_Edit_Objects_Mine_h"
 				 tool_tip="Friend can edit, delete or take objects"
 				 width="16" />
+                <!-- Modificado. -->
+                <fs_scroll_list.column
+                         name="icon_visible_online_theirs"
+                         image="Permission_Visible_Online_h"
+                         tool_tip="You can see when they&apos;re online"
+                         width="16" />
+                <!-- Fim da modificação. -->
 				<fs_scroll_list.column
 				 name="icon_visible_map_theirs"
 				 image="Permission_Visible_Map_h"

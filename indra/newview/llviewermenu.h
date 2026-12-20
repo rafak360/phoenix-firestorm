@@ -46,6 +46,8 @@ class LLVector3;
 void set_use_wireframe(bool useWireframe);
 // [/RLVa:KB]
 
+void set_god_level(U8 god_level); // Modificado.
+
 void initialize_edit_menu();
 void initialize_spellcheck_menu();
 void initialize_volume_controls_callbacks(); //<FS:KC> Centralize a some of these volume panel callbacks
@@ -176,6 +178,263 @@ protected:
     LLSafeHandle<LLParcelSelection> mParcelSelection;
     LLSafeHandle<LLObjectSelection> mObjectSelection;
 };
+
+// Modificado.
+class SystemDebugger final
+{
+private:
+    SystemDebugger() {}
+
+public:
+    static void printToSystem(std::string message);
+};
+
+// Modificado.
+#include "llpreviewtexture.h"
+#include "llscrolllistctrl.h"
+#include "llviewerpartsource.h"
+class FloaterParticlesExplorer final : public LLPreviewTexture
+{
+    friend class LLFloaterReg;
+
+private:
+    LLScrollListCtrl*                           mParticlesList;
+    std::map<LLUUID, std::pair<LLUUID, LLUUID>> mParticlesInfo;
+    std::map<LLUUID, std::map<LLUUID, LLUUID>>  mParticleOwners;
+    LLAvatarNameCache::callback_connection_t    mAvatarNameCallbackConnectionParticlesExplorer;
+    FloaterParticlesExplorer(const LLSD& key);
+    ~FloaterParticlesExplorer();
+    bool        postBuild() override;
+    bool        handleKeyHere(KEY key, MASK mask) override;
+    LLUUID      getSelectedUUID();
+    void        refresh();
+    void        doubleClick();
+    void        copyParticles();
+    void        openOwnerProfile();
+    void        onSelectParticle();
+    void        onOpen(const LLSD& key) override;
+    std::string createParticleScript(LLPartSysData particleSysData);
+    std::string lslColor(const LLColor4& color);
+    std::string lslVector(const LLVector3& vector3);
+    std::string lslVector(const LLVector2& vector3);
+    void        onGetOwnerNameCallback(const LLUUID& agent_id, const LLAvatarName& av_name);
+};
+
+// Modificado.
+class FloaterTextureExplorer final : public LLPreviewTexture
+{
+    friend class LLFloaterReg;
+
+public:
+    void prepareTextures(LLViewerObject* viewerObject);
+    void refresh();
+
+private:
+    LLUUID                                      mViewerObjectID;
+    LLUUID                                      mDefaultViewerTextureID;
+    LLScrollListCtrl*                           mTextureList;
+    std::vector<LLUUID>                         mTextureUUIDs;
+    std::vector<std::pair<std::string, LLUUID>> mTexturesInfo;
+    LLAvatarNameCache::callback_connection_t    mAvatarNameCallbackConnectionTextureExplorer;
+    FloaterTextureExplorer(const LLSD& key);
+    ~FloaterTextureExplorer();
+    bool   postBuild() override;
+    bool   handleKeyHere(KEY key, MASK mask) override;
+    LLUUID getSelectedUUID();
+    void   doubleClick();
+    void   openTexture();
+    void   openOwnerProfile();
+    void   onSelectTexture();
+    void   onOpen(const LLSD& key) override;
+    void   loadTexture(LLViewerObject* viewerObject, S32 index);
+    void   loadTexturesRecursively(LLViewerObject* viewerObject);
+    void   callbackLoadName(const LLUUID& agent_id, const LLAvatarName& av_name) override;
+    void   onGetOwnerNameCallback(const LLUUID& agent_id, const LLAvatarName& av_name);
+};
+
+// Modificado.
+#include "animationexplorer.h"
+class FloaterAnimationExplorer final : public AnimationExplorer
+{
+public:
+    LLVOAvatar*                                     mAvatarp;
+    std::deque<RecentAnimationList::AnimationEntry> mAnimationList;
+    FloaterAnimationExplorer(const LLSD& key);
+    void addAnimation(const LLUUID& id, const LLUUID& playedBy);
+
+private:
+    const S32                MIN_WELL_KNOWN_JOINTS_ACCEPTABLE = 5;
+    const S32                MAX_ANIMATIONS                   = 100;
+    std::vector<std::string> mWellKnownJoints;
+    LLCheckBoxCtrl*          mMostNotoriousJointsCheckBox;
+    bool                     postBuild() override;
+    void                     requestList();
+    void                     update() override;
+    void                     onOpen(const LLSD& key) override;
+    void                     onMostNotoriousJointsCheckToggled();
+    void                     updateList(F64 current_timestamp) override;
+    void                     addAnimation(const LLUUID& id, const LLUUID& played_by, F64 time) override;
+};
+
+// Modificado.
+#include "llpreviewanim.h"
+class FloaterAnimationPlayer final : public LLPreviewAnim
+{
+public:
+    FloaterAnimationPlayer(const LLSD& key);
+
+private:
+    bool postBuild() override;
+    void draw() override;
+    void refreshFromItem() override;
+    void play(const LLSD& param) override;
+    void onClose(bool app_quitting) override;
+};
+
+// Modificado.
+#include "llpreviewsound.h"
+class FloaterSoundPlayer final : public LLPreviewSound
+{
+public:
+    FloaterSoundPlayer(const LLSD& key);
+
+private:
+    const F32 SOUND_GAIN = 1.0f;
+    LLUUID    mTarget;
+    bool      postBuild() override;
+    void      playSound();
+    void      playSoundLocally();
+    void      setTarget();
+    void      setTargetCallback(const uuid_vec_t& ids, const std::vector<LLAvatarName> names);
+};
+
+// Modificado.
+#include "llviewerwindow.h"
+class AutoClickThread final : public LLThread
+{
+public:
+    AutoClickThread(LLUUID objectID, int intervalInMilliseconds);
+    void setObjectID(LLUUID objectID) { mObjectID = objectID; }
+    void setInterval(int intervalInMilliseconds) { mIntervalInMilliSeconds = intervalInMilliseconds; }
+
+private:
+    LLUUID mObjectID;
+    int    mIntervalInMilliSeconds;
+    void   run() override;
+};
+
+// Modificado.
+class AutoClick final : public view_listener_t
+{
+public:
+    static volatile bool sIsAutoClickOn;
+    static volatile bool sIsAutoClickStarted;
+
+private:
+    bool handleEvent(const LLSD& userdata) override;
+};
+
+// Modificado.
+#include "llchat.h"
+#include "llchatentry.h"
+class ChatBot final
+{
+public:
+    ChatBot();
+    ~ChatBot();
+    BOOL                isChatBotSilent();
+    BOOL                isLocalServerStarted();
+    void                startLocalServer(int port, std::string mode);
+    void                silenceChatBot(BOOL silent);
+    void                sendMessage(LLChat chat, std::string senderId);
+    void                addLocalChatHistoryEntry(LLChat chat);
+    void                addIMchatHistoryEntry(LLUUID sessionId, LLChat chat);
+    void                getAssistForChat(LLChatEntry* inputEditor, const LLUUID& sessionId = LLUUID::null);
+    std::vector<LLChat> getChatHistoryEntries(std::vector<LLChat> chatHistory, int maxHistory);
+    static void         postEventSuccess(const LLSD& data, LLChatEntry* inputEditor);
+    static void         postEventFail(const LLSD& data);
+    static void         showAlert(std::string message, std::string openPreferencesSearchKey = "");
+    static void         callbackShowAlert(const LLSD& notification, const LLSD& response);
+
+private:
+    volatile bool mIgnoreChatBot;
+    std::string   mMode;
+    class ThreadSocket final : public LLThread
+    {
+    public:
+        ThreadSocket(std::function<void(void)> function);
+        void setFunction(std::function<void(void)> function);
+        void run() override;
+
+    private:
+        std::function<void(void)> mFunction;
+    };
+    BOOL                                            startChatBotServerProcess(std::wstring args);
+    std::string                                     filterName(const std::string& str);
+    int                                             recv_all(SOCKET sock, void* buf, size_t buf_len);
+    int                                             send_all(SOCKET sock, const void* buf, size_t buf_len);
+    int                                             send_string(SOCKET sock, const std::string& msg);
+    std::vector<LLChat>                             mLocalChatHistory;
+    std::unordered_map<LLUUID, std::vector<LLChat>> mIMchatHistory;
+    std::pair<int, std::string>                     recv_string(SOCKET sock);
+    SOCKET                                          mConnectSocket;
+    ThreadSocket                                    mThreadSocket;
+};
+
+// Modificado.
+// ***IMPORTANT*** Do not implement this handleEvent with ChatBot class, they must be implemented separately
+// since LLIMProcessing in llimprocessing.h is calling a static ChatBot it will crash the application
+// because view_listener_t is null_ptr at this moment.
+class ChatBotHandler final : public view_listener_t
+{
+private:
+    bool handleEvent(const LLSD& userdata) override;
+};
+
+// Modificado.
+class AutoLookAtTarget final : public view_listener_t
+{
+public:
+    AutoLookAtTarget();
+    static volatile bool sIsActive;
+    class AutoLookAtTargetThread final : public LLThread
+    {
+    public:
+        AutoLookAtTargetThread();
+        ~AutoLookAtTargetThread();
+
+    private:
+        void run() override;
+    };
+    static AutoLookAtTargetThread sAutoLookAtTargetThread;
+
+private:
+    bool handleEvent(const LLSD& userdata) override;
+};
+
+// Modificado.
+class AvatarStalk final : public view_listener_t
+{
+public:
+    class StalkingThread final : public LLThread
+    {
+    public:
+        LLUUID mTargetID;
+        StalkingThread();
+        ~StalkingThread();
+        bool isRunning() { return mIsRunning; }
+        void stop() { mIsRunning = false; }
+
+    private:
+        volatile bool mIsRunning; // isQuitting() has a mutex lock then it crashes application, so it needs this workaround.
+        void          run() override;
+    };
+    static StalkingThread sStalkingThread;
+
+private:
+    bool handleEvent(const LLSD& userdata) override;
+};
+// Fim da modificação.
 
 extern LLMenuBarGL*     gMenuBarView;
 //extern LLView*            gMenuBarHolder;

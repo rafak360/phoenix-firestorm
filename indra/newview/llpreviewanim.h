@@ -38,13 +38,13 @@ class LLPreviewAnim : public LLPreview
 public:
 
     LLPreviewAnim(const LLSD& key);
-    bool postBuild() override;
-    void onClose(bool app_quitting) override;
-    void draw() override;
-    void refreshFromItem() override;
+    virtual bool postBuild() override;                // Modificado.
+    virtual void onClose(bool app_quitting) override; // Modificado.
+    virtual void draw() override;                     // Modificado.
+    virtual void refreshFromItem() override;          // Modificado.
 
     void cleanup(); // cleanup 'playing' state
-    void play(const LLSD& param);
+    virtual void play(const LLSD& param); // Modificado.
     // <FS:Ansariel> Improved animation preview
     //void showAdvanced();
 

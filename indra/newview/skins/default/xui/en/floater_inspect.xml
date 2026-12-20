@@ -171,6 +171,23 @@ VRAM: [VRAM_USAGE] KB
         <button.commit_callback
         function="Inspect.CreatorProfile" />
     </button>
+    <!-- Modificado. -->
+    <button
+     follows="left|bottom"
+     height="23"
+     image_selected="Toolbar_Middle_Selected"
+     image_unselected="Toolbar_Middle_Off"
+     label="See Texture Explorer..."
+     layout="topleft"
+     left_pad="2"
+     name="button texture explorer"
+     tool_tip="See the textures of the highlighted object"
+     top_delta="0"
+     width="150">
+        <button.commit_callback
+        function="Inspect.TextureExplorer" />
+    </button>
+    <!-- Fim da modificação. -->
     <menu_button
      follows="left|bottom"
      height="23"

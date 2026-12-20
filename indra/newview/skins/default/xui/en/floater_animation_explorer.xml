@@ -1,18 +1,20 @@
 <?xml version="1.0" encoding="utf-8" standalone="yes"?>
+<!-- Modificado: height, min_height -->
 <floater
  can_close="true"
  can_drag_on_left="false"
  can_minimize="false"
  can_resize="true"
- height="314"
+ height="350"
  help_topic="fs_animation_explorer"
  layout="topleft"
- min_height="314"
+ min_height="350"
  min_width="400"
  name="animation_explorer"
  save_rect="true"
  title="Animation Explorer"
  width="574">
+<!-- Fim da Modificação -->
 
 	<scroll_list
 	 bottom="-4"
@@ -57,12 +59,14 @@
 	 top_delta="0"
 	 width="256" />
 
-	<panel
+    <!-- Modificado: height -->
+    <panel
 	 follows="bottom|right"
-	 height="48"
+	 height="70"
 	 name="buttons_panel"
 	 top_pad="4"
 	 width="256">
+    <!-- Fim da modificação. -->
 
 	<button
 	 follows="top|right"
@@ -102,6 +106,26 @@
 	 tool_tip="When checked this will filter out all animations that are owned by your avatar, like AO animations or system default animations."
 	 top_delta="-4"
 	 width="154" />
+
+        <!-- Modificado -->
+        <button
+        follows="top|right"
+        height="22"
+        label="Play"
+        layout="topleft"
+        left="0"
+        name="play_btn"
+        top_pad="8"
+        width="98" />
+        <button
+        follows="top|right"
+        height="22"
+        label="Open"
+        layout="topleft"
+        name="open_btn"
+        left_pad="4"
+        width="98" />
+        <!-- Fim da Modificação -->
 
 	</panel>
 

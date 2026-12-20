@@ -597,6 +597,24 @@ private:
     LOG_CLASS(FSPanelPreferenceBackup);
 };
 
+// Modificado.
+class LLPanelPreferenceChatBot : public LLPanelPreference
+{
+public:
+    LLPanelPreferenceChatBot();
+
+    /*virtual*/ bool postBuild() override;
+    /*virtual*/ void apply() override;
+    /*virtual*/ void cancel(const std::vector<std::string> settings_to_skip = {}) override;
+    /*virtual*/ void saveSettings() override;
+    void             setDefaults();
+    void             loadCredential();
+
+private:
+    LOG_CLASS(LLPanelPreferenceChatBot);
+};
+// Fim da modificação.
+
 // <FS:AW  opensim preferences>
 class LLPanelPreferenceOpensim : public LLPanelPreference
 {

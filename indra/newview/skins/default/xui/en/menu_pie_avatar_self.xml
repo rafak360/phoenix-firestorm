@@ -8,13 +8,33 @@
             function="ShowAgentProfile"
             parameter="agent" />
     </pie_slice>
+    <!-- Modificado.
     <pie_slice
         label="Groups"
         name="Groups...">
         <pie_slice.on_click
             function="SideTray.PanelPeopleTab"
             parameter="groups_panel" />
-    </pie_slice>
+    </pie_slice> -->
+    <pie_menu
+label="Cheats &gt;"
+name="Cheats &gt;">
+        <pie_slice
+        enabled="true"
+        label="Chat Bot"
+        name="Chat Bot...">
+            <pie_slice.on_click
+                function="Avatar.ChatBot" />
+        </pie_slice>
+        <pie_slice
+          enabled="true"
+          label="Auto Click"
+          name="Auto Click...">
+            <pie_slice.on_click
+                function="Avatar.AutoClick" />
+        </pie_slice>
+    </pie_menu>
+    <!-- Fim da modificação. -->
     <pie_menu
         label="Take Off &gt;"
         name="Take Off &gt;">

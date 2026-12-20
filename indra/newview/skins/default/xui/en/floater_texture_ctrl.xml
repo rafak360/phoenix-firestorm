@@ -151,6 +151,19 @@ Pick: Texture
      name="None"
      top_pad="0"
      width="83" />
+    <!-- Modificado. -->
+    <button
+    enabled="True"
+    follows="left|top"
+    height="18"
+    label="Open"
+    label_selected="Open"
+    layout="topleft"
+    left_delta="0"
+    name="Open"
+    top_pad="0"
+    width="73" />
+    <!-- Fim da modificação -->
     <button
      follows="left|top"
      height="28"

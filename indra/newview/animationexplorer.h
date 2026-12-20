@@ -73,6 +73,7 @@ class LLView;
 
 class AnimationExplorer : public LLFloater
 {
+    friend class FloaterAnimationExplorer; // Modificado.
     friend class LLFloaterReg;
 
 private:
@@ -81,7 +82,7 @@ private:
 
 public:
     bool postBuild() override;
-    void addAnimation(const LLUUID& id, const LLUUID& playedBy, F64 time); // called from RecentAnimationList
+    virtual void addAnimation(const LLUUID& id, const LLUUID& playedBy, F64 time); // called from RecentAnimationList // Modificado.
 
     // copied from llfloaterbvhpreview.h
     bool handleMouseDown(S32 x, S32 y, MASK mask) override;
@@ -97,6 +98,8 @@ protected:
     void updateListEntry(const LLUUID& id, const std::string& name);
 
     LLScrollListCtrl* mAnimationScrollList;
+    LLButton*         mPlayButton; // Modificado.
+    LLButton*         mOpenButton; // Modificado.
     LLButton*         mStopButton;
     LLButton*         mBlacklistButton;
     LLButton*         mStopAndRevokeButton;
@@ -118,8 +121,8 @@ protected:
     avatar_name_cache_connection_map_t                    mAvatarNameCacheConnections;
 
     void draw() override;
-    void update();                          // request list update from RecentAnimationList
-    void updateList(F64 current_timestamp); // update times and playing status in animation list
+    void virtual update();                          // request list update from RecentAnimationList // Modificado.
+    void virtual updateList(F64 current_timestamp); // update times and playing status in animation list // Modificado.
     void startMotion(const LLUUID& motionID);
 
     void onSelectAnimation();
@@ -127,6 +130,10 @@ protected:
     void onBlacklistPressed();
     void onStopAndRevokePressed();
     void onOwnedCheckToggled();
+    void        onPlayPressed();                                                                // Modificado.
+    void        onOpenPressed();                                                                // Modificado.
+    void        createLocalAnimation(const LLUUID& folderId, const std::string& animationName); // Modificado.
+    std::string stripDisplayName(const std::string& fullAvatarName);                            // Modificado.
 };
 
 #endif // ANIMATIONEXPLORER_H

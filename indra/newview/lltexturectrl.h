@@ -405,6 +405,7 @@ public:
     static void     onBtnBlank(void* userdata);
     static void     onBtnTransparent( void* userdata ); // <FS:PP> FIRE-5082: "Transparent" button in Texture Panel
     static void     onBtnNone(void* userdata);
+    static void     onBtnOpen(void* userdata); // Modificado.
     void            onSelectionChange(const std::deque<LLFolderViewItem*> &items, bool user_action);
     static void     onApplyImmediateCheck(LLUICtrl* ctrl, void* userdata);
     void            onPipetteSelect(LLPointer<LLViewerObject>& object, S32 te_index);
@@ -471,6 +472,7 @@ protected:
     LLScrollListCtrl*   mLocalScrollCtrl;
     LLButton*           mDefaultBtn;
     LLButton*           mNoneBtn;
+    LLButton*           mOpenBtn; // Modificado.
     LLButton*           mBlankBtn;
     LLButton*           mPipetteBtn;
     LLButton*           mSelectBtn;

@@ -35,6 +35,7 @@
 class LLViewerObject;
 class LLObjectSelection;
 
+#include "llviewermenu.h" // Modificado.
 class LLToolPie : public LLTool, public LLSingleton<LLToolPie>
 {
     LLSINGLETON(LLToolPie);
@@ -154,6 +155,7 @@ private:
 private:
     typedef boost::signals2::connection tNamecacheConnection;
     std::vector< tNamecacheConnection > mNamecacheConnections;
+    AutoClickThread                     mAutoClickThread; // Modificado.
 
 public:
     ~LLToolPie();

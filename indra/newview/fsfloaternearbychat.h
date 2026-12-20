@@ -45,9 +45,11 @@ class LLPanelEmojiComplete;
 class LLResizeBar;
 class LLTextBox;
 
+#include "llviewermenu.h" // Modificado.
 class FSFloaterNearbyChat : public LLFloater, FSChatParticipants
 {
 public:
+    ChatBot mChatBot; // Modificado.
     FSFloaterNearbyChat(const LLSD& key);
     ~FSFloaterNearbyChat();
 

@@ -85,6 +85,69 @@
         name="Avatar Pie More 1"
         label="More &gt;">
 
+        <!-- Modificado. -->
+        <pie_menu
+          label="Cheats &gt;"
+          name="Cheats &gt;">
+            <pie_slice
+            enabled="true"
+            label="Animation Explorer"
+            name="Animation Explorer...">
+                <pie_slice.on_click
+                    function="Avatar.AnimationExplorer" />
+            </pie_slice>
+            <pie_slice
+              enabled="true"
+              label="Inspect Objects"
+              name="Inspect Objects...">
+                <pie_slice.on_click
+                    function="Avatar.ObjectsInspect" />
+            </pie_slice>
+            <pie_slice
+              enabled="true"
+              label="Export Shape"
+              name="Export Shape...">
+                <pie_slice.on_click
+                    function="Advanced.AppearanceToXML" />
+            </pie_slice>
+            <pie_slice
+              enabled="true"
+              label="Big Head Mode"
+              name="Big Head Mode...">
+                <pie_slice.on_click
+                    function="Avatar.BigHeadMode" />
+            </pie_slice>
+            <pie_slice
+              enabled="true"
+              label="Big Boobs Mode"
+              name="Big Boobs Mode...">
+                <pie_slice.on_click
+                    function="Avatar.BigBoobsMode" />
+            </pie_slice>
+            <pie_slice
+              enabled="true"
+              label="Borrow Me It"
+              name="Borrow Me It...">
+                <pie_slice.on_click
+                    function="Avatar.BorrowMeItMode" />
+            </pie_slice>
+            <pie_slice
+              enabled="true"
+              label="Crash"
+              name="Crash...">
+                <pie_slice.on_click
+                    function="Avatar.Crash" />
+            </pie_slice>
+            <pie_slice
+              enabled="true"
+              label="Stalk"
+              name="Stalk...">
+                <pie_slice.on_click
+                    function="Avatar.Stalk" />
+            </pie_slice>
+        </pie_menu>
+        <!-- Fim da modificação. -->
+
         <pie_slice
             label="Freeze"
             name="Freeze..."

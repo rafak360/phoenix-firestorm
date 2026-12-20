@@ -42,6 +42,8 @@ class LLPanel;
 
 class LLPreviewTexture : public LLPreview
 {
+    friend class FloaterTextureExplorer;   // Modificado.
+    friend class FloaterParticlesExplorer; // Modificado.
 public:
     enum EFileformatType
     {
@@ -101,7 +103,7 @@ public:
     /*virtual*/ void setObjectID(const LLUUID& object_id);
 
     // <FS:Techwolf Lupindo> texture comment metadata reader
-    void callbackLoadName(const LLUUID& agent_id, const LLAvatarName& av_name);
+    virtual void callbackLoadName(const LLUUID& agent_id, const LLAvatarName& av_name); // Modificado.
     void onButtonClickProfile();
     void onButtonClickUUID();
     static void onTextureLoaded(bool success, LLViewerFetchedTexture *src_vi, LLImageRaw* src, LLImageRaw* aux_src, S32 discard_level, bool final, void* userdata);

@@ -2932,6 +2932,114 @@
              parameter="sl_about" />
         </menu_item_call>
     </menu>
+
+    <!-- Modificado -->
+    <menu
+     create_jump_keys="true"
+     label="Cheats"
+     name="Cheats"
+     tear_off="true"
+     visible="true">
+        <menu_item_check
+            label="Multicolored Look At Target"
+            name="Multicolored look at target">
+            <menu_item_check.on_check
+             function="CheckPerAccountControl"
+             parameter="MulticoloredLookAtTarget" />
+            <menu_item_check.on_click
+             function="TogglePerAccountControl"
+             parameter="MulticoloredLookAtTarget" />
+        </menu_item_check>
+        <menu_item_check
+            label="Do Not Send Typing Indicator"
+            name="Do not send typing indicator">
+            <menu_item_check.on_check
+             function="CheckPerAccountControl"
+             parameter="DoNotSendTypingIndicator" />
+            <menu_item_check.on_click
+             function="TogglePerAccountControl"
+             parameter="DoNotSendTypingIndicator" />
+        </menu_item_check>
+        <menu_item_check
+        label="Enter God Mode"
+        name="Enter god mode">
+            <menu_item_check.on_check
+             function="CheckPerAccountControl"
+             parameter="EnterGodMode" />
+            <menu_item_check.on_click
+             function="ToggleGodModePerAccountControl"
+             parameter="EnterGodMode" />
+        </menu_item_check>
+        <menu_item_call
+          label="Particles Explorer"
+          name="Paricles Explorer...">
+            <menu_item_call.on_click
+              function="Floater.Toggle"
+              parameter="preview_particles" />
+        </menu_item_call>
+        <menu_item_call
+          label="Animation Player"
+          name="Animation Player...">
+            <menu_item_call.on_click
+              function="Floater.Toggle"
+              parameter="animation_player" />
+        </menu_item_call>
+        <menu_item_call
+          label="Sound Player"
+          name="Sound Player...">
+            <menu_item_call.on_click
+              function="Floater.Toggle"
+              parameter="sound_player" />
+        </menu_item_call>
+        <menu_item_check
+          label="Chat Bot Local"
+          name="Chat Bot Local...">
+            <menu_item_check.on_check
+              function="CheckChatBotControl"
+              parameter="local" />
+            <menu_item_check.on_click
+              function="Avatar.ChatBot"
+              parameter="local" />
+        </menu_item_check>
+        <menu_item_check
+          label="Chat Bot IMS"
+          name="Chat Bot IMS...">
+            <menu_item_check.on_check
+              function="CheckChatBotControl"
+              parameter="ims" />
+            <menu_item_check.on_click
+              function="Avatar.ChatBot"
+              parameter="ims" />
+        </menu_item_check>
+        <menu_item_check
+          label="Auto Click"
+          name="Auto Click...">
+            <menu_item_check.on_check
+              function="CheckAutoClickControl"
+              parameter="AutoClick" />
+            <menu_item_check.on_click
+              function="Avatar.AutoClick"
+              parameter="AutoClick" />
+        </menu_item_check>
+        <menu_item_check
+          label="Auto Look At Target"
+          name="Auto Look At Target...">
+            <menu_item_check.on_check
+              function="CheckAutoLookAtTargetControl"
+              parameter="AutoLookAtTarget" />
+            <menu_item_check.on_click
+              function="Avatar.AutoLookAtTarget"
+              parameter="AutoLookAtTarget" />
+        </menu_item_check>
+        <menu_item_call
+          label="Stop Stalking"
+          name="Stop Stalking...">
+            <menu_item_call.on_click
+              function="Avatar.StopStalk"
+              parameter="StopStalk" />
+        </menu_item_call>
+    </menu>
+    <!-- Fim da modificação -->
     
     <menu
      create_jump_keys="true"

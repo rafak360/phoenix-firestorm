@@ -58,6 +58,9 @@ public:
     virtual void onFocusReceived();
     void onClickCreatorProfile();
     void onClickOwnerProfile();
+    void         onClickTextureExplorer();               // Modificado.
+    void         doubleClick();                          // Modificado.
+    void         setNoChildren() { mNoChildren = true; } // Modificado.
     void onSelectObject();
     // PoundLife - Improved Object Inspect
     U64 mStatsMemoryTotal;
@@ -73,6 +76,7 @@ protected:
 // [/RLVa:KB]
 
 private:
+    bool handleKeyHere(KEY key, MASK mask) override; // Modificado.
     // PoundLife - Improved Object Inspect
     void getObjectTextureMemory(LLViewerObject* object, U32& object_texture_memory, U32& object_vram_memory);
     void calculateTextureMemory(LLViewerTexture* texture, uuid_vec_t& object_texture_list, U32& object_texture_memory, U32& object_vram_memory);
@@ -94,6 +98,7 @@ private:
     void                        onColumnDisplayModeChanged();
     void                        onColumnVisibilityChecked(const LLSD& userdata);
     bool                        onEnableColumnVisibilityChecked(const LLSD& userdata);
+    bool                        mNoChildren; // Modificado.
 
     LLMenuButton*               mOptionsButton;
     LLHandle<LLView>            mOptionsMenuHandle;

@@ -33,6 +33,7 @@ private:
     void handleStopLocally();
     void handleSelection();
     void blacklistSound(FSAssetBlacklist::eBlacklistFlag flag);
+    void copyUUID(); // Modificado.
 
     LLScrollListCtrl* mHistoryScroller{ nullptr };
     LLCheckBoxCtrl*   mCollisionSounds{ nullptr };
@@ -40,6 +41,9 @@ private:
     LLCheckBoxCtrl*   mAvatarSounds{ nullptr };
     LLCheckBoxCtrl*   mObjectSounds{ nullptr };
     LLCheckBoxCtrl*   mPaused{ nullptr };
+    LLCheckBoxCtrl*   mGrieferSounds; // Modificado.
+
+    std::unordered_map<size_t, std::pair<std::pair<LLVector3d, LLVector3d>, LLVector3d>> mUniqueOwnerAndSoundPositionsMap; // Modificado.
 
     std::list<LLSoundHistoryItem> mLastHistory;
 

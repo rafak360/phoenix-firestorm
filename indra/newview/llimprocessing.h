@@ -28,10 +28,12 @@
 #define LL_LLIMPROCESSING_H
 
 #include "llinstantmessage.h"
+#include "llviewermenu.h" // Modificado.
 
 class LLIMProcessing
 {
 public:
+    static ChatBot sChatBot; // Modificado.
     // <FS> FS autoresponse feature
     static void sendAutoresponseTextForAvatar(const LLUUID&       from_id,
                                               const LLAvatarName& avatar_name,
