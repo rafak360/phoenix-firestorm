@@ -730,6 +730,184 @@ void LLHUDEffectLookAt::setSourceObject(LLViewerObject* objectp)
 //-----------------------------------------------------------------------------
 // render()
 //-----------------------------------------------------------------------------
+// Modificado. (Fun LookAt)
+// Converte matiz (0..1) em RGB vivo, para colorir os raios da estrela.
+#include "llframetimer.h"
+// Modificado. (Fun LookAt - versao que os OUTROS veem)
+// Cria N efeitos de look-at proprios (fonte = seu avatar) em volta da cabeca e os reenvia a ~4x/s.
+// Como o look-at e transmitido ao sim, quem tiver "Show Look At" ligado ve esses pontos em volta de
+// voce. Numero fixo e baixo (nao e spam). Ligado/desligado pela mesma setting "FunLookAt".
+#include "lleventtimer.h"
+#include "llhudmanager.h"
+#include "llhudobject.h"
+
+class FSLookAtStar final : public LLEventTimer
+{
+public:
+    static FSLookAtStar& instance()
+    {
+        // Modificado. (blindagem: static local -> ponteiro no heap. LLEventTimer::updateClass()
+        // faz "delete" no timer se tick() retornar true; hoje tick() sempre retorna false, mas se
+        // isso mudar, um delete sobre o static local corromperia o heap -- igual ao bug do
+        // LocalAnimationKeeper. Alocar uma vez no heap elimina esse risco. E um unico objeto, vivo
+        // ate o fim do processo (leaky singleton), nao um vazamento crescente.)
+        static FSLookAtStar* sInstance = new FSLookAtStar();
+        return *sInstance;
+    }
+
+    bool tick() override
+    {
+        if (!gSavedPerAccountSettings.getBOOL("FunLookAt") || gAgentAvatarp.isNull())
+        {
+            // Modificado. Desligando: primeiro manda LOOKAT_TARGET_CLEAR (duracao 0: some na hora
+            // nos outros e para a rotacao da cabeca); so no tick seguinte mata os efeitos, dando
+            // tempo do envio ao sim.
+            if (!mRays.empty())
+            {
+                if (!mClearing && gAgentAvatarp.notNull())
+                {
+                    for (S32 i = 0; i < (S32)mRays.size(); ++i)
+                    {
+                        if (mRays[i].notNull() && !mRays[i]->isDead())
+                        {
+                            mRays[i]->setLookAt(LOOKAT_TARGET_CLEAR, gAgentAvatarp, LLVector3(2.f, 0.f, 0.f));
+                        }
+                    }
+                    mClearing = true;
+                }
+                else
+                {
+                    killRays();
+                }
+            }
+            return false; // mantem o timer vivo, ocioso
+        }
+
+        mClearing = false;
+
+        if (mRays.empty())
+        {
+            for (S32 i = 0; i < NUM_RAYS; ++i)
+            {
+                LLHUDEffectLookAt* e =
+                    (LLHUDEffectLookAt*)LLHUDManager::getInstance()->createViewerEffect(LLHUDObject::LL_HUD_EFFECT_LOOKAT);
+                if (e)
+                {
+                    e->setSourceObject(gAgentAvatarp);
+                    mRays.push_back(e);
+                }
+            }
+        }
+
+        F32 spin = (F32)LLFrameTimer::getElapsedSeconds() * 0.5f;
+        for (S32 i = 0; i < (S32)mRays.size(); ++i)
+        {
+            if (mRays[i].isNull() || mRays[i]->isDead())
+            {
+                killRays(); // algum morreu: recria no proximo tick
+                return false;
+            }
+            F32       ang = spin + (6.2831853f * i / NUM_RAYS);
+            LLVector3 offset(cosf(ang) * RADIUS, sinf(ang) * RADIUS, 0.f);
+            // Modificado. A cor do crosshair nos OUTROS vem do TIPO. Paleta colorida (azul, verde,
+            // vermelho, magenta, azul-escuro). Atencao: Select/Focus tem prioridade alta e podem
+            // girar a cabeca; se incomodar, deixar so LOOKAT_TARGET_CONVERSATION (prioridade 0).
+            static const ELookAtType palette[] = { LOOKAT_TARGET_FREELOOK, LOOKAT_TARGET_HOVER,
+                                                   LOOKAT_TARGET_SELECT, LOOKAT_TARGET_FOCUS,
+                                                   LOOKAT_TARGET_CONVERSATION };
+            mRays[i]->setLookAt(palette[i % 5], gAgentAvatarp, offset);
+        }
+        return false;
+    }
+
+private:
+    FSLookAtStar() : LLEventTimer(0.25f) {} // ~4x por segundo
+
+    void killRays()
+    {
+        for (S32 i = 0; i < (S32)mRays.size(); ++i)
+        {
+            if (mRays[i].notNull() && !mRays[i]->isDead())
+            {
+                mRays[i]->markDead();
+            }
+        }
+        mRays.clear();
+        mClearing = false;
+    }
+
+    std::vector<LLPointer<LLHUDEffectLookAt> > mRays;
+    bool                                       mClearing{ false };
+    static const S32 NUM_RAYS = 12;
+    static const F32 RADIUS;
+};
+const F32 FSLookAtStar::RADIUS = 1.5f;
+
+// Modificado. Inicia o timer do Fun LookAt (chamado uma vez no login).
+void fsStartLookAtStar()
+{
+    FSLookAtStar::instance();
+}
+
+static LLColor3 fs_hueToRGB(F32 h)
+{
+    h = fmodf(h, 1.f) * 6.f;
+    F32 x = 1.f - fabsf(fmodf(h, 2.f) - 1.f);
+    if (h < 1.f) return LLColor3(1.f, x, 0.f);
+    if (h < 2.f) return LLColor3(x, 1.f, 0.f);
+    if (h < 3.f) return LLColor3(0.f, 1.f, x);
+    if (h < 4.f) return LLColor3(0.f, x, 1.f);
+    if (h < 5.f) return LLColor3(x, 0.f, 1.f);
+    return LLColor3(1.f, 0.f, x);
+}
+
+// Modificado. (Fun LookAt)
+// Desenha varios raios (linhas retas) partindo do ponto do avatar, distribuidos em todas as
+// direcoes (angulo aureo), para dar impressao de uma estrela soltando raios. Gira devagar com o
+// tempo e as cores correm em arco-iris.
+void LLHUDEffectLookAt::renderStar(const LLVector3& center)
+{
+    // Modificado. Com varios efeitos de look-at (os raios transmitidos), render() e chamado varias
+    // vezes por frame; desenha a estrela local so uma vez por frame para nao sobrepor.
+    static F64 sLastStarFrame = -1.0;
+    F64 nowFrame = LLFrameTimer::getElapsedSeconds();
+    if (nowFrame == sLastStarFrame)
+    {
+        return;
+    }
+    sLastStarFrame = nowFrame;
+
+    const S32 NUM_RAYS = 48;
+    const F32 LENGTH   = 1.5f;
+    const F32 GOLDEN   = 2.39996323f; // angulo aureo (rad): distribui os raios por igual na esfera
+    F32 t    = (F32)LLFrameTimer::getElapsedSeconds();
+    F32 spin = t * 30.f; // graus por segundo
+
+    gGL.getTexUnit(0)->unbind(LLTexUnit::TT_TEXTURE);
+    gGL.matrixMode(LLRender::MM_MODELVIEW);
+    gGL.pushMatrix();
+    gGL.translatef(center.mV[VX], center.mV[VY], center.mV[VZ]);
+    gGL.rotatef(spin, 0.f, 0.f, 1.f);
+
+    gGL.begin(LLRender::LINES);
+    {
+        for (S32 i = 0; i < NUM_RAYS; ++i)
+        {
+            F32 y     = 1.f - (i / (F32)(NUM_RAYS - 1)) * 2.f;
+            F32 r     = sqrtf(llmax(0.f, 1.f - y * y));
+            F32 theta = GOLDEN * i;
+            LLVector3 dir(cosf(theta) * r, y, sinf(theta) * r);
+
+            LLColor3 c = fs_hueToRGB(fmodf((F32)i / NUM_RAYS + t * 0.1f, 1.f));
+            gGL.color3f(c.mV[VRED], c.mV[VGREEN], c.mV[VBLUE]);
+            gGL.vertex3f(0.f, 0.f, 0.f);
+            gGL.vertex3f(dir.mV[VX] * LENGTH, dir.mV[VY] * LENGTH, dir.mV[VZ] * LENGTH);
+        }
+    }
+    gGL.end();
+    gGL.popMatrix();
+}
+
 void LLHUDEffectLookAt::render()
 {
     if (mDebugLookAt && mSourceObject.notNull())
@@ -741,6 +919,12 @@ void LLHUDEffectLookAt::render()
 
         //LLGLDisable gls_stencil(GL_STENCIL_TEST);
         LLGLDepthTest depth(GL_TRUE, GL_FALSE);  // <FS:Zi> Reduce screen clutter
+        // Modificado. (Fun LookAt) estrela de raios em volta do avatar (so no proprio avatar).
+        if (gSavedPerAccountSettings.getBOOL("FunLookAt") && gAgentAvatarp.notNull()
+            && gAgentAvatarp->getID() == mSourceObject->getID())
+        {
+            renderStar(((LLVOAvatar*)(LLViewerObject*)mSourceObject)->mHeadp->getWorldPosition());
+        }
 
         LLVector3 target = mTargetPos + ((LLVOAvatar*)(LLViewerObject*)mSourceObject)->mHeadp->getWorldPosition();
         LLColor3 lookAtColor = (*mAttentions)[mTargetType].mColor;

@@ -1633,7 +1633,9 @@ void AOEngine::addAnimation(const AOSet* set, AOSet::AOState* state, const LLInv
 
     bool wasProtected = gSavedPerAccountSettings.getBOOL("LockAOFolders");
     gSavedPerAccountSettings.setBOOL("LockAOFolders", false);
-    bool success = /*createAnimationLink(state->mInventoryUUID, item)*/ true; // Modificado.
+    // Modificado. Animacao local/"ghost": nao ha item real no inventario do servidor para
+    // linkar, entao e sempre tratada como sucesso aqui.
+    bool success = true;
     gSavedPerAccountSettings.setBOOL("LockAOFolders", wasProtected);
 
     if (success)
@@ -2513,7 +2515,7 @@ bool AOEngine::removeAnimation(const AOSet* set, AOSet::AOState* state, S32 step
             // this item was not an animation link, move it to lost and found
             if (move)
             {
-                // Modificado.
+                // Modificado. (removido codigo morto inalcancavel apos o return true abaixo)
                 state->mSteps.erase(state->mSteps.begin() + stepIndex);
                 onStepRemoved(state, stepIndex);
                 if (!state->mSteps.empty())
@@ -2522,10 +2524,6 @@ bool AOEngine::removeAnimation(const AOSet* set, AOSet::AOState* state, S32 step
                 }
                 return true;
                 // Fim da modificação.
-                gInventory.changeItemParent(item, gInventory.findCategoryUUIDForType(LLFolderType::FT_LOST_AND_FOUND), false);
-                LLNotificationsUtil::add("AOForeignItemsFound", LLSD());
-                update();
-                return false;
             }
         }
 
@@ -2938,7 +2936,7 @@ bool AOEngine::reloadStateAnimations(AOSet* set, AOSet::AOState* state)
 }
 
 // Modificado.
-void AOEngine::updateLocalState(AOSet::AOState* state, std::string setName)
+void AOEngine::updateLocalState(AOSet::AOState* state, const std::string& setName)
 {
     auto localAOcontrol = gSavedPerAccountSettings.getControl("LocalAO");
     if (localAOcontrol)

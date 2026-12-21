@@ -1039,7 +1039,7 @@ LLUUID LLInventoryModel::findCategoryByName(std::string_view name)
 }
 
 // Modificado.
-LLUUID LLInventoryModel::findSubCategoryByName(std::string name, LLUUID folderID)
+LLUUID LLInventoryModel::findSubCategoryByName(std::string_view name, const LLUUID& folderID)
 {
     if (folderID.notNull())
     {
@@ -2877,7 +2877,7 @@ void LLInventoryModel::addItem(LLViewerInventoryItem* item)
 }
 
 // Modificado.
-void LLInventoryModel::addLocalItem(LLViewerInventoryItem* item, LLUUID folderID)
+void LLInventoryModel::addLocalItem(LLViewerInventoryItem* item, const LLUUID& folderID)
 {
     LLPointer<LLViewerInventoryItem> new_item = new LLViewerInventoryItem(item);
     addItem(new_item);

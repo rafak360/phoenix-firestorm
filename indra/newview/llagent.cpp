@@ -560,13 +560,15 @@ void LLAgent::updateFSAlwaysFly(const LLSD &data)
 // init()
 //-----------------------------------------------------------------------------
 #include "animationexplorer.h" // Modificado. (para LocalAnimationKeeper usado em init())
+#include "llhudeffectlookat.h" // Modificado. (para fsStartLookAtStar)
 void LLAgent::init()
 {
     mMoveTimer.start();
 
-        // Modificado.
+    // Modificado.
     gSavedPerAccountSettings.declareBOOL("DoNotSendTypingIndicator", false, "Declared in code.", LLControlVariable::PERSIST_NONDFT);
     gSavedPerAccountSettings.declareBOOL("MulticoloredLookAtTarget", false, "Declared in code.", LLControlVariable::PERSIST_NONDFT);
+    gSavedPerAccountSettings.declareBOOL("FunLookAt", false, "Declared in code.", LLControlVariable::PERSIST_NONDFT); // Modificado.
     gSavedPerAccountSettings.declareBOOL("EnterGodMode", false, "Declared in code.", LLControlVariable::PERSIST_NONDFT);
     // Local AO (ghost animations).
     gSavedPerAccountSettings.declareLLSD("LocalAO", LLSD(), "Declared in code.", LLControlVariable::ePersist::PERSIST_NONDFT);
@@ -585,6 +587,7 @@ void LLAgent::init()
     // Animacoes salvas localmente (botao "Open" do Animation Explorer); persistidas para re-injetar.
     gSavedPerAccountSettings.declareLLSD("LocalSavedAnimations", LLSD(), "Declared in code.", LLControlVariable::PERSIST_NONDFT);
     LocalAnimationKeeper::instance().start();
+    fsStartLookAtStar(); // Modificado. (Fun LookAt visivel para outros)
     // Fim da modificação.
 
     gSavedSettings.declareBOOL("SlowMotionAnimation", false, "Declared in code", LLControlVariable::PERSIST_NO);
@@ -2670,16 +2673,13 @@ bool LLAgent::needsRenderHead()
 void LLAgent::startTyping()
 {
 // [RLVa:KB] - @redirchat
-    // Modificado.
+    // Modificado. (simplificado: a checagem de canSendTypingStart() ja cobria o caso original abaixo,
+    // que ficou duplicado e foi removido)
     if (gSavedPerAccountSettings.getBOOL("DoNotSendTypingIndicator") || !RlvActions::canSendTypingStart())
     {
         return;
     }
     // Fim da modificação.
-    if (!RlvActions::canSendTypingStart())
-    {
-        return;
-    }
 // [/RLVa:KB]
 
     mTypingTimer.reset();

@@ -723,7 +723,7 @@
                    follows="right|bottom"
                    bottom="-1"
                    height="24"
-                   width ="27"
+                   width="27"
                    font="EmojiBWLarge"
                    image_hover_unselected="Toolbar_Middle_Over"
                    image_selected="Toolbar_Middle_Selected"

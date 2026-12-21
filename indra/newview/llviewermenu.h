@@ -213,7 +213,7 @@ private:
     void        openOwnerProfile();
     void        onSelectParticle();
     void        onOpen(const LLSD& key) override;
-    std::string createParticleScript(LLPartSysData particleSysData);
+    std::string createParticleScript(const LLPartSysData& particleSysData); // Modificado. (const&, evita copiar a struct)
     std::string lslColor(const LLColor4& color);
     std::string lslVector(const LLVector3& vector3);
     std::string lslVector(const LLVector2& vector3);
@@ -350,7 +350,7 @@ public:
     void                addLocalChatHistoryEntry(LLChat chat);
     void                addIMchatHistoryEntry(LLUUID sessionId, LLChat chat);
     void                getAssistForChat(LLChatEntry* inputEditor, const LLUUID& sessionId = LLUUID::null);
-    std::vector<LLChat> getChatHistoryEntries(std::vector<LLChat> chatHistory, int maxHistory);
+    std::vector<LLChat> getChatHistoryEntries(const std::vector<LLChat>& chatHistory, int maxHistory); // Modificado. (const&, evita copiar o historico inteiro)
     static void         postEventSuccess(const LLSD& data, LLChatEntry* inputEditor);
     static void         postEventFail(const LLSD& data);
     static void         showAlert(std::string message, std::string openPreferencesSearchKey = "");
@@ -397,17 +397,7 @@ class AutoLookAtTarget final : public view_listener_t
 {
 public:
     AutoLookAtTarget();
-    static volatile bool sIsActive;
-    class AutoLookAtTargetThread final : public LLThread
-    {
-    public:
-        AutoLookAtTargetThread();
-        ~AutoLookAtTargetThread();
-
-    private:
-        void run() override;
-    };
-    static AutoLookAtTargetThread sAutoLookAtTargetThread;
+    static bool sIsActive; // Modificado. (main-thread agora, via LLEventTimer; sem volatile/LLThread)
 
 private:
     bool handleEvent(const LLSD& userdata) override;
@@ -417,20 +407,8 @@ private:
 class AvatarStalk final : public view_listener_t
 {
 public:
-    class StalkingThread final : public LLThread
-    {
-    public:
-        LLUUID mTargetID;
-        StalkingThread();
-        ~StalkingThread();
-        bool isRunning() { return mIsRunning; }
-        void stop() { mIsRunning = false; }
-
-    private:
-        volatile bool mIsRunning; // isQuitting() has a mutex lock then it crashes application, so it needs this workaround.
-        void          run() override;
-    };
-    static StalkingThread sStalkingThread;
+    static bool   sIsRunning; // Modificado. (main-thread via LLEventTimer; sem LLThread/volatile)
+    static LLUUID sTargetID;
 
 private:
     bool handleEvent(const LLSD& userdata) override;

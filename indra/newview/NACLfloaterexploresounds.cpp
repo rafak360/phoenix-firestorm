@@ -220,26 +220,23 @@ bool NACLFloaterExploreSounds::tick()
                 std::string itemAssetIDconcatenated = item.mAssetID.asString() + lslVector(item.mPosition);
                 // Note that a hash is necessary otherwise all the repeated assets will be overridden with the same asset.
                 size_t hash = hasher(itemAssetIDconcatenated);
+                // Modificado. (struct nomeada no lugar de pair<pair<...>,...> aninhado, mais facil de ler)
                 if (item.mPlaying)
                 {
-                    selfPosition                           = gAgent.getPositionGlobal();
-                    ownerPosition                          = viewerObject->getPositionGlobal();
-                    soundPosition                          = item.mPosition;
-                    mUniqueOwnerAndSoundPositionsMap[hash] = std::make_pair(std::make_pair(selfPosition, ownerPosition), soundPosition);
+                    selfPosition                            = gAgent.getPositionGlobal();
+                    ownerPosition                           = viewerObject->getPositionGlobal();
+                    soundPosition                           = item.mPosition;
+                    mUniqueOwnerAndSoundPositionsMap[hash]  = { selfPosition, ownerPosition, soundPosition };
                 }
                 else
                 {
-                    std::unordered_map<size_t, std::pair<std::pair<LLVector3d, LLVector3d>, LLVector3d>>::iterator
-                        mUniqueOwnerAndSoundPositionsMapIterator = mUniqueOwnerAndSoundPositionsMap.find(hash);
+                    auto mUniqueOwnerAndSoundPositionsMapIterator = mUniqueOwnerAndSoundPositionsMap.find(hash);
                     if (mUniqueOwnerAndSoundPositionsMapIterator != mUniqueOwnerAndSoundPositionsMap.end())
                     {
-                        std::pair<size_t, std::pair<std::pair<LLVector3d, LLVector3d>, LLVector3d>> mUniqueOwnerAndSoundPositionsMapPair =
-                            *mUniqueOwnerAndSoundPositionsMapIterator;
-                        std::pair<std::pair<LLVector3d, LLVector3d>, LLVector3d> ownerAndSoundPositionsPair =
-                            mUniqueOwnerAndSoundPositionsMapPair.second;
-                        selfPosition  = ownerAndSoundPositionsPair.first.first;
-                        ownerPosition = ownerAndSoundPositionsPair.first.second;
-                        soundPosition = ownerAndSoundPositionsPair.second;
+                        const SoundPositionSnapshot& snapshot = mUniqueOwnerAndSoundPositionsMapIterator->second;
+                        selfPosition  = snapshot.mSelfPosition;
+                        ownerPosition = snapshot.mOwnerPosition;
+                        soundPosition = snapshot.mSoundPosition;
                     }
                 }
                 double selfDistance  = dist_vec(selfPosition, soundPosition);

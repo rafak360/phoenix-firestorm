@@ -4984,14 +4984,14 @@ void ChatBot::sendMessage(LLChat chat, std::string senderId)
 
 // Modificado.
 void ChatBot::addLocalChatHistoryEntry(LLChat chat)
-{ mLocalChatHistory.push_back(chat); }
+{ mLocalChatHistory.push_back(std::move(chat)); } // Modificado. (move em vez de copia extra)
 
 // Modificado.
 void ChatBot::addIMchatHistoryEntry(LLUUID sessionId, LLChat chat)
-{ mIMchatHistory[sessionId].push_back(chat); }
+{ mIMchatHistory[sessionId].push_back(std::move(chat)); } // Modificado. (move em vez de copia extra)
 
 // Modificado.
-std::vector<LLChat> ChatBot::getChatHistoryEntries(std::vector<LLChat> chatHistory, int maxHistory)
+std::vector<LLChat> ChatBot::getChatHistoryEntries(const std::vector<LLChat>& chatHistory, int maxHistory) // Modificado. (const&, evita copiar o historico inteiro)
 {
     // Retorna as ultimas maxHistory entradas, preservando a ordem original.
     size_t count = std::min(static_cast<size_t>(std::max(maxHistory, 0)), chatHistory.size());
@@ -5554,14 +5554,19 @@ class AvatarBigBoobsMode final : public view_listener_t
                 {
                     LLJoint* leftPecChest  = avatar->getJoint("LEFT_PEC");
                     LLJoint* rightPecChest = avatar->getJoint("RIGHT_PEC");
-                    F32      offset        = 0.1f;
-                    leftPecChest->setScale(LLVector3(leftPecChest->getScale().mV[VX] + offset, leftPecChest->getScale().mV[VY] + offset,
-                                                     leftPecChest->getScale().mV[VZ] + offset));
-                    rightPecChest->setScale(LLVector3(rightPecChest->getScale().mV[VX] + offset, rightPecChest->getScale().mV[VY] + offset,
-                                                      rightPecChest->getScale().mV[VZ] + offset));
-                    U32 skeletonSerialNum = avatar->getSkeletonSerialNum();
-                    avatar->setSkeletonSerialNum(++skeletonSerialNum);
-                    avatar->updateVisualParams();
+                    // Modificado. (corrigido: getJoint() pode retornar nulo se o esqueleto do avatar
+                    // nao tiver esses ossos; evita desreferenciar ponteiro nulo)
+                    if (leftPecChest && rightPecChest)
+                    {
+                        F32 offset = 0.1f;
+                        leftPecChest->setScale(LLVector3(leftPecChest->getScale().mV[VX] + offset, leftPecChest->getScale().mV[VY] + offset,
+                                                         leftPecChest->getScale().mV[VZ] + offset));
+                        rightPecChest->setScale(LLVector3(rightPecChest->getScale().mV[VX] + offset, rightPecChest->getScale().mV[VY] + offset,
+                                                          rightPecChest->getScale().mV[VZ] + offset));
+                        U32 skeletonSerialNum = avatar->getSkeletonSerialNum();
+                        avatar->setSkeletonSerialNum(++skeletonSerialNum);
+                        avatar->updateVisualParams();
+                    }
                 }
             }
         }
@@ -5644,28 +5649,54 @@ class AvatarCrash final : public view_listener_t
     }
 };
 
-// Modificado.
-AvatarStalk::StalkingThread::StalkingThread() : LLThread("AvatarStalk"), mIsRunning(false)
-{
-}
+// Modificado. (StalkingThread removido -- AvatarStalk virou LLEventTimer de main-thread, mais abaixo)
 
 // Modificado.
-AvatarStalk::StalkingThread::~StalkingThread()
+bool AutoLookAtTarget::sIsActive = false;
+
+// Modificado. (AutoLookAtTarget agora roda num LLEventTimer de main-thread, no lugar de uma
+// LLThread de fundo. O efeito e so cosmetico no proprio avatar e so mexe em gAgentCamera/
+// gAgentAvatarp, que sao APIs de main-thread; assim somem o race no shutdown e o delete de
+// LLThread estatica no atexit. Mesmo padrao do FSLookAtStar.)
+#include "lleventtimer.h"
+class AutoLookAtTargetTimer final : public LLEventTimer
 {
-    if (mIsRunning)
+public:
+    static AutoLookAtTargetTimer& instance()
     {
-        mIsRunning = false;
+        // Leaky singleton no heap (igual ao FSLookAtStar): nunca sofre delete sobre memoria estatica.
+        static AutoLookAtTargetTimer* sInstance = new AutoLookAtTargetTimer();
+        return *sInstance;
     }
 
-    if (!isStopped())
+    bool tick() override
     {
-        shutdown();
-    }
-}
+        if (!AutoLookAtTarget::sIsActive || gAgentAvatarp.isNull())
+        {
+            mX       = 0.5f; // reinicia a oscilacao para a proxima ativacao
+            mReverse = false;
+            return false; // mantem o timer vivo, ocioso
+        }
 
-// Modificado.
-volatile bool                            AutoLookAtTarget::sIsActive = false;
-AutoLookAtTarget::AutoLookAtTargetThread AutoLookAtTarget::sAutoLookAtTargetThread;
+        if (mX > 10.f)
+        {
+            mReverse = true;
+        }
+        else if (mX < 0.5f)
+        {
+            mReverse = false;
+        }
+        mX += mReverse ? -0.1f : 0.1f;
+
+        gAgentCamera.setLookAt(ELookAtType::LOOKAT_TARGET_FOCUS, gAgentAvatarp, LLVector3(mX, 0.f, 0.f));
+        return false;
+    }
+
+private:
+    AutoLookAtTargetTimer() : LLEventTimer(0.05f) {} // ~20x/s, equivalente ao Sleep(50) antigo
+    F32  mX{ 0.5f };
+    bool mReverse{ false };
+};
 
 // Modificado.
 AutoLookAtTarget::AutoLookAtTarget()
@@ -5682,81 +5713,57 @@ bool AutoLookAtTarget::handleEvent(const LLSD& userdata)
     }
     else
     {
-        AutoLookAtTarget::sAutoLookAtTargetThread.start();
+        AutoLookAtTarget::sIsActive = true;
+        AutoLookAtTargetTimer::instance(); // garante que o timer de main-thread exista
         SystemDebugger::printToSystem("AutoLookAtTarget ON.");
     }
     return true;
 };
 
 // Modificado.
-AutoLookAtTarget::AutoLookAtTargetThread::AutoLookAtTargetThread() : LLThread("AutoLookAtTarget")
-{
-}
+bool   AvatarStalk::sIsRunning = false;
+LLUUID AvatarStalk::sTargetID;
 
-// Modificado.
-AutoLookAtTarget::AutoLookAtTargetThread::~AutoLookAtTargetThread()
+// Modificado. (AvatarStalk agora roda num LLEventTimer de main-thread, no lugar de uma LLThread de
+// fundo. Ele so controla o SEU proprio avatar via gAgent.startFollowPilot (autopilot ate o alvo);
+// nao envia nem faz nada ao outro avatar. Main-thread remove o race no shutdown, o delete de
+// LLThread estatica no atexit e a chamada da API de movimento fora da main-thread.)
+class AvatarStalkTimer final : public LLEventTimer
 {
-    AutoLookAtTarget::sIsActive = false;
-    if (!isStopped())
+public:
+    static AvatarStalkTimer& instance()
     {
-        shutdown();
-    }
-}
-
-// Modificado.
-void AutoLookAtTarget::AutoLookAtTargetThread::run()
-{
-    // Note that when viewer is initializing it may crash
-    // due to some Linden Lab's crap implementation for LLThread
-    // so avoid it by checking startup state.
-    if (LLStartUp::getStartupState() != STATE_STARTED)
-    {
-        SystemDebugger::printToSystem("Couldn't start AutoLookAtTarget, try again.");
-        return;
+        static AvatarStalkTimer* sInstance = new AvatarStalkTimer();
+        return *sInstance;
     }
 
-    AutoLookAtTarget::sIsActive = true;
-    SystemDebugger::printToSystem("AutoLookAtTargetThread started.");
-    BOOL reverse = FALSE;
-    F32  x       = 0.5f;
-    while (AutoLookAtTarget::sIsActive)
+    bool tick() override
     {
-        if (x > 10.f)
+        if (!AvatarStalk::sIsRunning)
         {
-            reverse = TRUE;
+            return false; // ocioso, timer vivo
         }
-        else if (x < 0.5f)
+        if (gObjectList.findObject(AvatarStalk::sTargetID))
         {
-            reverse = FALSE;
-        }
-
-        if (reverse)
-        {
-            x -= 0.1f;
+            gAgent.startFollowPilot(AvatarStalk::sTargetID, false, 2.0f);
         }
         else
         {
-            x += 0.1f;
+            AvatarStalk::sIsRunning = false; // alvo sumiu: para
         }
-
-        gAgentCamera.setLookAt(ELookAtType::LOOKAT_TARGET_FOCUS, gAgentAvatarp, LLVector3(x, 0.f, 0.f));
-
-        Sleep(50);
+        return false;
     }
-    SystemDebugger::printToSystem("AutoLookAtTargetThread finished.");
-}
 
-// Modificado.
-AvatarStalk::StalkingThread AvatarStalk::sStalkingThread;
+private:
+    AvatarStalkTimer() : LLEventTimer(0.5f) {} // equivalente ao Sleep(500) antigo
+};
 
 // Modificado.
 bool AvatarStalk::handleEvent(const LLSD& userdata)
 {
-    if (!sStalkingThread.isRunning())
-    {
-        sStalkingThread.start();
-    }
-    sStalkingThread.mTargetID = LLToolPie::getInstance()->getPick().getObjectID();
+    AvatarStalk::sTargetID  = LLToolPie::getInstance()->getPick().getObjectID();
+    AvatarStalk::sIsRunning = true;
+    AvatarStalkTimer::instance(); // garante o timer de main-thread
     return true;
 }
 
@@ -5765,42 +5772,10 @@ class StopAvatarStalk final : public view_listener_t
 {
     bool handleEvent(const LLSD& userdata) override
     {
-        if (AvatarStalk::sStalkingThread.isRunning())
-        {
-            AvatarStalk::sStalkingThread.stop();
-        }
+        AvatarStalk::sIsRunning = false;
         return true;
     }
 };
-
-// Modificado.
-void AvatarStalk::StalkingThread::run()
-{
-    // Note that when viewer is initializing it may crash
-    // due to some Linden Lab's crap implementation for LLThread
-    // so avoid it by checking startup state.
-    if (LLStartUp::getStartupState() != STATE_STARTED)
-    {
-        SystemDebugger::printToSystem("Couldn't start AvatarStalk, try again.");
-        return;
-    }
-    mIsRunning = true;
-    SystemDebugger::printToSystem("StalkingThread started.");
-    while (mIsRunning)
-    {
-        LLViewerObject* viewerObject = gObjectList.findObject(mTargetID);
-        if (viewerObject)
-        {
-            gAgent.startFollowPilot(mTargetID, false, 2.0f);
-            Sleep(500);
-        }
-        else
-        {
-            mIsRunning = false;
-        }
-    }
-    SystemDebugger::printToSystem("StalkingThread finished.");
-}
 
 // Modificado.
 LLUUID FloaterParticlesExplorer::getSelectedUUID()
@@ -5889,7 +5864,7 @@ std::string FloaterParticlesExplorer::lslVector(const LLVector2& vector2)
 { return llformat("<%f,%f,%f>", vector2.mV[VX], vector2.mV[VY], 0.0f); }
 
 // Modificado.
-std::string FloaterParticlesExplorer::createParticleScript(LLPartSysData particleSysData)
+std::string FloaterParticlesExplorer::createParticleScript(const LLPartSysData& particleSysData) // Modificado. (const&, evita copiar a struct)
 {
     std::string script = "\
 default\n\
@@ -6151,11 +6126,11 @@ bool FloaterParticlesExplorer::postBuild()
             {
                 continue;
             }
-            LLUUID                   ownerID    = particleSource->getOwnerUUID();
-            LLUUID                   sourceID   = particleSource->mSourceObjectp->getID();
-            std::map<LLUUID, LLUUID> imageIDmap = mParticleOwners[ownerID];
-            imageIDmap[imageID]                 = sourceID;
-            mParticleOwners[ownerID]            = imageIDmap;
+            LLUUID ownerID  = particleSource->getOwnerUUID();
+            LLUUID sourceID = particleSource->mSourceObjectp->getID();
+            // Modificado. (simplificado: evita copiar o mapa interno inteiro so para inserir uma
+            // entrada e devolve-lo)
+            mParticleOwners[ownerID][imageID] = sourceID;
         }
     }
     return LLPreviewTexture::postBuild();
@@ -6475,13 +6450,11 @@ void FloaterAnimationPlayer::draw()
             {
                 cleanup();
             }
+            // Modificado. (simplificado: reaproveita o 'motion' ja obtido acima em vez de buscar
+            // de novo com o mesmo ID, a cada frame)
             if (gAgentAvatarp->isMotionActive(mItemID) && !mDidStart)
             {
-                LLMotion* motion = gAgentAvatarp->findMotion(mItemID);
-                if (motion)
-                {
-                    motion->setName("mimicplayer");
-                }
+                motion->setName("mimicplayer");
                 mDidStart = true;
             }
         }
@@ -6729,6 +6702,14 @@ void AutoClickThread::run()
     SystemDebugger::printToSystem("AutoClick started.");
     std::string      autoClickPumpName = "AutoClickPump";
     LLViewerObject*  viewerObjectPump  = gObjectList.findObject(mObjectID);
+    // Modificado. (corrigido: evita desreferenciar ponteiro nulo se o objeto ja tiver sumido do
+    // mundo entre o clique e o inicio desta thread)
+    if (!viewerObjectPump || !viewerObjectPump->getRegion())
+    {
+        SystemDebugger::printToSystem("AutoClick couldn't find the target object, aborting.");
+        AutoClick::sIsAutoClickStarted = false;
+        return;
+    }
     U32              objectLocalID     = viewerObjectPump->mLocalID;
     LLHost           objectHost        = viewerObjectPump->getRegion()->getHost();
     LLMessageSystem* msg               = gMessageSystem;

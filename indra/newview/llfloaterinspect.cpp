@@ -237,40 +237,43 @@ void LLFloaterInspect::onClickOwnerProfile()
         }
 }
 
-// Modificado.
+// Modificado. (simplificado: early-returns reduzem o aninhamento e bool/true/false
+// no lugar de BOOL/TRUE/FALSE, mantendo o mesmo comportamento)
 void LLFloaterInspect::onClickTextureExplorer()
 {
     LLUUID firstSelected = LLFloaterInspect::getSelectedUUID();
-    if (firstSelected != LLUUID::null)
+    if (firstSelected == LLUUID::null)
     {
-        BOOL                    isAlreadyOpened        = FALSE;
-        FloaterTextureExplorer* floaterTextureExplorer = LLFloaterReg::findTypedInstance<FloaterTextureExplorer>("texture_explorer");
-        if (floaterTextureExplorer)
-        {
-            isAlreadyOpened = TRUE;
-        }
-        else
-        {
-            floaterTextureExplorer = LLFloaterReg::getTypedInstance<FloaterTextureExplorer>("texture_explorer");
-        }
-        if (floaterTextureExplorer)
-        {
-            LLViewerObject* viewerObject = gObjectList.findObject(firstSelected);
-            if (viewerObject)
-            {
-                floaterTextureExplorer->prepareTextures(viewerObject);
-                if (isAlreadyOpened)
-                {
-                    floaterTextureExplorer->refresh();
-                }
-                else
-                {
-                    floaterTextureExplorer->openFloater();
-                }
-                floaterTextureExplorer->setFocus(TRUE);
-            }
-        }
+        return;
     }
+
+    FloaterTextureExplorer* floaterTextureExplorer = LLFloaterReg::findTypedInstance<FloaterTextureExplorer>("texture_explorer");
+    bool                    isAlreadyOpened         = (floaterTextureExplorer != nullptr);
+    if (!floaterTextureExplorer)
+    {
+        floaterTextureExplorer = LLFloaterReg::getTypedInstance<FloaterTextureExplorer>("texture_explorer");
+    }
+    if (!floaterTextureExplorer)
+    {
+        return;
+    }
+
+    LLViewerObject* viewerObject = gObjectList.findObject(firstSelected);
+    if (!viewerObject)
+    {
+        return;
+    }
+
+    floaterTextureExplorer->prepareTextures(viewerObject);
+    if (isAlreadyOpened)
+    {
+        floaterTextureExplorer->refresh();
+    }
+    else
+    {
+        floaterTextureExplorer->openFloater();
+    }
+    floaterTextureExplorer->setFocus(true);
 }
 
 // Modificado.

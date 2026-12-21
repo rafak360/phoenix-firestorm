@@ -543,10 +543,11 @@ void FloaterAO::onClose(bool app_quitting)
                         stateValue["sort_order"]   = step.mSortOrder;
                         stateValues.append(stateValue);
                     }
-                    setValues[stateName]          = stateValues;
-                    auto setName                  = set->getName();
-                    localAOcontrolValues[setName] = setValues;
+                    setValues[stateName] = stateValues;
                 }
+                // Modificado. (simplificado: estava sendo reatribuido a cada estado; so precisa
+                // ser gravado uma vez por set, depois que todos os estados forem acumulados)
+                localAOcontrolValues[set->getName()] = setValues;
             }
             localAOcontrol->set(localAOcontrolValues);
         }
@@ -1941,38 +1942,23 @@ bool FloaterAO::handleDragAndDrop(S32 x, S32 y, MASK mask, bool drop, EDragAndDr
                     LLSD localAOvalues = localAOcontrol->getValue();
                     auto setName       = mSelectedSet->getName();
                     auto stateName     = mSelectedState->mName;
-                    if (localAOvalues.has(setName))
-                    {
-                        LLSD setValues = localAOvalues[setName];
-                        LLSD stateValues;
-                        if (setValues.has(stateName))
-                        {
-                            stateValues = setValues[stateName];
-                        }
-                        LLSD animation;
-                        animation["name"]         = item->getName();
-                        animation["asset_id"]     = item->getAssetUUID();
-                        animation["inventory_id"] = item->getUUID();
-                        animation["original_id"]  = item->getLinkedUUID();
-                        animation["sort_order"]   = static_cast<S32>(mSelectedState->mSteps.size()) + 1;
-                        stateValues.append(animation);
-                        setValues[stateName]   = stateValues;
-                        localAOvalues[setName] = setValues;
-                    }
-                    else
-                    {
-                        LLSD setValues;
-                        LLSD stateValues;
-                        LLSD animation;
-                        animation["name"]         = item->getName();
-                        animation["asset_id"]     = item->getAssetUUID();
-                        animation["inventory_id"] = item->getUUID();
-                        animation["original_id"]  = item->getLinkedUUID();
-                        animation["sort_order"]   = static_cast<S32>(mSelectedState->mSteps.size()) + 1;
-                        stateValues.append(animation);
-                        setValues[stateName]   = stateValues;
-                        localAOvalues[setName] = setValues;
-                    }
+
+                    // Modificado. (simplificado: os ramos if/else eram identicos, so diferiam em
+                    // partir de LLSD vazia quando o set/estado ainda nao existia; LLSD indefinida
+                    // responde "has()" como falso, entao o default cobre os dois casos)
+                    LLSD setValues   = localAOvalues.has(setName) ? localAOvalues[setName] : LLSD();
+                    LLSD stateValues = setValues.has(stateName) ? setValues[stateName] : LLSD();
+
+                    LLSD animation;
+                    animation["name"]         = item->getName();
+                    animation["asset_id"]     = item->getAssetUUID();
+                    animation["inventory_id"] = item->getUUID();
+                    animation["original_id"]  = item->getLinkedUUID();
+                    animation["sort_order"]   = static_cast<S32>(mSelectedState->mSteps.size()) + 1;
+                    stateValues.append(animation);
+
+                    setValues[stateName]   = stateValues;
+                    localAOvalues[setName] = setValues;
                     localAOcontrol->set(localAOvalues);
                 }
                 // Fim da modificação.

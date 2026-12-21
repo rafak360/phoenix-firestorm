@@ -544,8 +544,8 @@ public:
     // Creation
     //--------------------------------------------------------------------
 public:
-    void   addLocalItem(LLViewerInventoryItem* item, LLUUID folderID); // Modificado.
-    LLUUID findSubCategoryByName(std::string name, LLUUID folderID);   // Modificado.
+    void   addLocalItem(LLViewerInventoryItem* item, const LLUUID& folderID); // Modificado. (const&, igual ao resto da classe)
+    LLUUID findSubCategoryByName(std::string_view name, const LLUUID& folderID); // Modificado. (const&/string_view, igual a findCategoryByName)
     LLUUID findCategoryByName(std::string_view name);
     // Returns the UUID of the new category. If you want to use the default
     // name based on type, pass in a NULL to the 'name' parameter.

@@ -2972,7 +2972,7 @@
         </menu_item_check>
         <menu_item_call
           label="Particles Explorer"
-          name="Paricles Explorer...">
+          name="Particles Explorer...">
             <menu_item_call.on_click
               function="Floater.Toggle"
               parameter="preview_particles" />
@@ -2991,6 +2991,17 @@
               function="Floater.Toggle"
               parameter="sound_player" />
         </menu_item_call>
+        <!-- Modificado -->
+        <menu_item_check
+          label="Fun Look At (star)"
+          name="Fun Look At">
+            <menu_item_check.on_check
+             function="CheckPerAccountControl"
+             parameter="FunLookAt" />
+            <menu_item_check.on_click
+             function="TogglePerAccountControl"
+             parameter="FunLookAt" />
+        </menu_item_check>
         <menu_item_check
           label="Chat Bot Local"
           name="Chat Bot Local...">

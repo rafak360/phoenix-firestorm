@@ -334,7 +334,7 @@ void FSFloaterNearbyChat::addMessage(const LLChat& chat,bool archive,const LLSD 
         }
     }
 
-        // Modificado.
+    // Modificado.
     if (chat.mSourceType == CHAT_SOURCE_AGENT)
     {
         LLChat       chatFromNameReplaced = chat; // Since chat is a const.

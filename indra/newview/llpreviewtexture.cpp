@@ -778,25 +778,18 @@ void LLPreviewTexture::onFileLoadedForSavePNG(bool success,
 // When we receive it, reshape the window accordingly.
 void LLPreviewTexture::updateDimensions()
 {
-    // Modificado.
-    BOOL imageIssue = FALSE;
-    if (!mImage)
-    {
-        imageIssue = TRUE;
-    }
-    if ((mImage->getFullWidth() * mImage->getFullHeight()) == 0)
-    {
-        imageIssue = TRUE;
-    }
+    // Modificado. (corrigido: a segunda checagem desreferenciava mImage mesmo quando ele era
+    // nulo; com || de curto-circuito isso nunca acontece)
+    bool imageIssue = !mImage || (mImage->getFullWidth() * mImage->getFullHeight()) == 0;
 
     if (imageIssue)
     {
-        getChildView("openprofile")->setVisible(FALSE);
-        getChildView("uploader")->setVisible(FALSE);
-        getChildView("uploader_label")->setVisible(FALSE);
-        getChildView("uploader_date_time")->setVisible(FALSE);
-        getChildView("upload_time")->setVisible(FALSE);
-        getChildView("upload_time_label")->setVisible(FALSE);
+        getChildView("openprofile")->setVisible(false);
+        getChildView("uploader")->setVisible(false);
+        getChildView("uploader_label")->setVisible(false);
+        getChildView("uploader_date_time")->setVisible(false);
+        getChildView("upload_time")->setVisible(false);
+        getChildView("upload_time_label")->setVisible(false);
         return;
     }
     // Fim da modificação.

@@ -285,11 +285,14 @@ void AnimationExplorer::createLocalAnimation(const LLUUID& folderId, const std::
 static const std::string LOCAL_ANIM_FOLDER  = "Temp.(Do NOT modify its content)";
 static const char* const LOCAL_ANIM_SETTING = "LocalSavedAnimations";
 
-// Modificado.
+// Modificado. (o inventario (LLInventoryModel::cleanupInventory) faz "delete" em TODO observer
+// registrado no shutdown; por isso este singleton precisa ser alocado no heap e nunca um static
+// local -- dar delete sobre memoria estatica e undefined behavior, corrompe o heap e derruba o
+// viewer ao sair. Com new, o inventario vira dono e deleta exatamente uma vez.)
 LocalAnimationKeeper& LocalAnimationKeeper::instance()
 {
-    static LocalAnimationKeeper sInstance;
-    return sInstance;
+    static LocalAnimationKeeper* sInstance = new LocalAnimationKeeper();
+    return *sInstance;
 }
 
 // Modificado.

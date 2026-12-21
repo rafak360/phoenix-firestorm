@@ -114,7 +114,7 @@ public:
     LLUUID override(const LLUUID& motion, bool start);
     void   tick();
     void   update();
-    void   updateLocalState(AOSet::AOState* state, std::string setName); // Modificado.
+    void   updateLocalState(AOSet::AOState* state, const std::string& setName); // Modificado.
     void   reload(bool fromTimer);
     bool   reloadStateAnimations(AOSet* set, AOSet::AOState* state);
     void   clear(bool fromTimer);

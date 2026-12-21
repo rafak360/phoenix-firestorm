@@ -43,7 +43,14 @@ private:
     LLCheckBoxCtrl*   mPaused{ nullptr };
     LLCheckBoxCtrl*   mGrieferSounds{ nullptr }; // Modificado.
 
-    std::unordered_map<size_t, std::pair<std::pair<LLVector3d, LLVector3d>, LLVector3d>> mUniqueOwnerAndSoundPositionsMap; // Modificado.
+    // Modificado. (struct nomeada no lugar de pair<pair<...>,...> aninhado, mais facil de ler)
+    struct SoundPositionSnapshot
+    {
+        LLVector3d mSelfPosition;
+        LLVector3d mOwnerPosition;
+        LLVector3d mSoundPosition;
+    };
+    std::unordered_map<size_t, SoundPositionSnapshot> mUniqueOwnerAndSoundPositionsMap;
 
     std::list<LLSoundHistoryItem> mLastHistory;
 

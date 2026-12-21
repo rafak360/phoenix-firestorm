@@ -1150,4 +1150,14 @@
      name="--no options--" />
     <menu_item_separator
      layout="topleft" />
+	<!-- Modificado. (Bypasser Music Player) Aparece so na pasta "Music Player" dentro de Objetos;
+	     cria as pastas em #RLV e move os objetos para o seu diretorio (lido da descricao). -->
+	<menu_item_call
+        label="Criar pastas no #RLV e mover (Music Player)"
+        layout="topleft"
+        name="Music Player to RLV">
+		<menu_item_call.on_click
+        function="Inventory.DoToSelected"
+        parameter="music_player_to_rlv" />
+	</menu_item_call>
 </menu>
