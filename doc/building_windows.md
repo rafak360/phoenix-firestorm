@@ -269,6 +269,10 @@ There are a number of switches you can use to modify the configuration process. 
 - **--package** makes sure all files are copied into viewers output directory. You won't be able to start your compiled viewer if you don't enable package or do 'compile' it in VS. It will also run NSIS to create a setup package.
 - **--chan \<channel name\>** will set a unique channel (and the name) for the viewer, appending whatever is defined to "Firestorm-". By default, the channel is "private" followed by your computer's name.
 - **-LL_TESTS:BOOL=\<bool\>** controls if the tests are compiled and run. There are quite a lot of them so excluding them is recommended unless you have some reason to need one or more of them.
+<!-- Modified. Switches specific to this modified viewer (ChatBotServer). -->
+- **-DBUILD_CHATBOTSERVER:BOOL=\<bool\>** (default: ON) controls whether `ChatBotServer.exe` (this viewer's Python ChatGPT server) is packaged automatically during the build. See [ChatBotServer (Python/PyInstaller)](#chatbotserver-pythonpyinstaller).
+- **-DCHATBOTSERVER_PYTHON=\<path\>** (default: the same Python the build uses) points to the Python (with PyInstaller installed) used to package `ChatBotServer.exe`. You only need to set it if the build's Python does not have PyInstaller.
+<!-- End of modification. -->
 
 > [!TIP]
 > **OFF** and **NO** are the same as **FALSE**; anything else is considered to be **TRUE**
@@ -280,6 +284,60 @@ There are a number of switches you can use to modify the configuration process. 
 
 - To build a 64bit viewer without FMOD Studio and without installer package, run this command:
 `autobuild configure -A 64 -c ReleaseFS_open -- --chan MyViewer -DLL_TESTS:BOOL=FALSE`
+
+<!-- Modified. Section specific to this modified viewer (not part of upstream Firestorm). -->
+## ChatBotServer (Python/PyInstaller)
+
+> [!NOTE]
+> This section is specific to this modified version of the viewer (a ChatGPT-in-Second-Life feature) and is **not** part of upstream Firestorm.
+
+This viewer includes a local Python server (`indra/newview/ChatBotServer/chatbot_server.py`) that bridges to ChatGPT. During the build it is automatically packaged into `ChatBotServer.exe` (via PyInstaller) and copied into the `ChatBotServer` folder next to the viewer executable - which is where the viewer looks for it at runtime.
+
+Important: **only the machine that COMPILES** needs Python + PyInstaller. Whoever receives the build gets the self-contained `ChatBotServer.exe` and does **not** need Python installed.
+
+### Prerequisite (one time only)
+
+Install PyInstaller into the same Python the build uses (usually `C:\Python3`):
+
+```
+C:\Python3\python.exe -m pip install pyinstaller sv-ttk pyspellchecker
+```
+
+- `pyinstaller` is required to generate the `.exe`.
+- `sv-ttk` (Windows 11 look) and `pyspellchecker` (better spell checking) are optional: if installed, they are bundled into the `.exe`; if not, the server still runs (basic theme and simplified spell checking).
+
+### How it works in the build
+
+- PyInstaller packaging runs **only when `chatbot_server.py` changes** (normal viewer builds do not re-package).
+- At `configure` time, if PyInstaller is **not** found in the chosen Python, CMake only **warns** (it does not break the build) and the `.exe` is not generated. Look for `ChatBotServer: PyInstaller nao encontrado` in the `configure` output.
+- After compiling, the result is at `build-vc180-64\newview\Release\ChatBotServer\ChatBotServer.exe`, next to the viewer.
+- A `chatbot_server_exe` project appears in the Visual Studio solution, with `chatbot_server.py` inside it - edit it there and the `.exe` is regenerated on the next build.
+- The icon for the `.exe` and the window is `indra/newview/res/ChatBotServer.ico` (used automatically if present).
+
+### Configuration options
+
+Passed after the `--`, together with the other options:
+
+- `-DBUILD_CHATBOTSERVER:BOOL=ON` (default **ON**) - enables/disables automatic packaging of `ChatBotServer.exe`. Use `OFF` to skip it (for example, if you prefer to place the `.exe` manually).
+- `-DCHATBOTSERVER_PYTHON=C:/Python3/python.exe` (default: the same Python the build uses) - points to the Python that has PyInstaller. **Only needed** if the build's Python does not have PyInstaller. Tip: use forward slashes (`/`) in the path.
+
+> [!TIP]
+> If `configure` already uses your `C:\Python3` as the build's Python (check `build-vc180-64\CMakeCache.txt`, variable `PYTHON_EXECUTABLE`), you do **not** need to pass `-DCHATBOTSERVER_PYTHON` - the default already points to it.
+
+### Examples
+
+Normal build (works without extra flags if PyInstaller is in the build's Python):
+
+```
+autobuild configure -A 64 -c ReleaseFS_open -- --fmodstudio --package --no-opensim --avx2 --chan mimicplayer -DLL_TESTS:BOOL=FALSE
+```
+
+Pointing explicitly to a Python that has PyInstaller:
+
+```
+autobuild configure -A 64 -c ReleaseFS_open -- --fmodstudio --package --no-opensim --avx2 --chan mimicplayer -DLL_TESTS:BOOL=FALSE -DCHATBOTSERVER_PYTHON=C:/Python3/python.exe
+```
+<!-- End of modification. -->
 
 ## Building the viewer
 

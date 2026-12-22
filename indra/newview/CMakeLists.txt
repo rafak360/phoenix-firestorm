@@ -2511,6 +2511,73 @@ if (WINDOWS)
 
     add_dependencies(${VIEWER_BINARY_NAME} stage_third_party_libs llcommon llwebrtc copy_w_viewer_manifest)
 
+    # Modificado. (ChatBotServer: durante o build, empacota o servidor ChatGPT em Python
+    # (chatbot_server.py) em ChatBotServer.exe via PyInstaller e deixa em <saida>/ChatBotServer/,
+    # ao lado do viewer -- igual ao .exe antigo, mas gerado automaticamente. So a maquina que
+    # COMPILA precisa de Python+PyInstaller; quem recebe a build nao precisa de nada.)
+    option(BUILD_CHATBOTSERVER "Empacotar o ChatBotServer.exe (Python/PyInstaller) junto com o viewer" ON)
+    if (BUILD_CHATBOTSERVER)
+        set(CHATBOTSERVER_PYTHON "${PYTHON_EXECUTABLE}" CACHE FILEPATH
+            "Python (com PyInstaller instalado) usado para empacotar o ChatBotServer.exe")
+        set(CHATBOTSERVER_SRC  "${CMAKE_CURRENT_SOURCE_DIR}/ChatBotServer/chatbot_server.py")
+        set(CHATBOTSERVER_ICON "${CMAKE_CURRENT_SOURCE_DIR}/res/ChatBotServer.ico")
+        set(CHATBOTSERVER_OUT  "${CMAKE_CURRENT_BINARY_DIR}/ChatBotServer")
+        set(CHATBOTSERVER_EXE  "${CHATBOTSERVER_OUT}/ChatBotServer.exe")
+
+        # No configure: confere se o PyInstaller existe nesse Python. Se nao existir, so avisa
+        # (nao quebra o build) e o passo nao e criado; o manifest pula a copia se faltar o .exe.
+        execute_process(
+            COMMAND "${CHATBOTSERVER_PYTHON}" -m PyInstaller --version
+            RESULT_VARIABLE CHATBOTSERVER_RC OUTPUT_QUIET ERROR_QUIET)
+
+        if (NOT CHATBOTSERVER_RC EQUAL 0)
+            message(WARNING
+                "ChatBotServer: PyInstaller nao encontrado em '${CHATBOTSERVER_PYTHON}'. O ChatBotServer.exe "
+                "NAO sera gerado. Para ativar: \"${CHATBOTSERVER_PYTHON}\" -m pip install pyinstaller sv-ttk "
+                "pyspellchecker  (ou aponte -DCHATBOTSERVER_PYTHON=C:/caminho/python.exe).")
+        else ()
+            # So empacota sv_ttk/pyspellchecker se estiverem instalados (senao o script roda sem eles).
+            set(CHATBOTSERVER_COLLECT "")
+            execute_process(COMMAND "${CHATBOTSERVER_PYTHON}" -c "import sv_ttk"
+                            RESULT_VARIABLE CHATBOTSERVER_RC_SVTTK OUTPUT_QUIET ERROR_QUIET)
+            if (CHATBOTSERVER_RC_SVTTK EQUAL 0)
+                list(APPEND CHATBOTSERVER_COLLECT --collect-data sv_ttk)
+            endif ()
+            execute_process(COMMAND "${CHATBOTSERVER_PYTHON}" -c "import spellchecker"
+                            RESULT_VARIABLE CHATBOTSERVER_RC_SPELL OUTPUT_QUIET ERROR_QUIET)
+            if (CHATBOTSERVER_RC_SPELL EQUAL 0)
+                list(APPEND CHATBOTSERVER_COLLECT --collect-data spellchecker)
+            endif ()
+
+            # Icone do .exe e da janela (so se o .ico existir). O "\;." mantem o ';' literal num unico arg.
+            set(CHATBOTSERVER_ICON_ARGS "")
+            if (EXISTS "${CHATBOTSERVER_ICON}")
+                set(CHATBOTSERVER_ICON_ARGS --icon "${CHATBOTSERVER_ICON}" --add-data "${CHATBOTSERVER_ICON}\;.")
+            endif ()
+
+            add_custom_command(
+                OUTPUT "${CHATBOTSERVER_EXE}"
+                COMMAND "${CHATBOTSERVER_PYTHON}" -m PyInstaller
+                        --onefile --windowed --noconfirm --clean
+                        --name ChatBotServer
+                        ${CHATBOTSERVER_ICON_ARGS}
+                        ${CHATBOTSERVER_COLLECT}
+                        --distpath "${CHATBOTSERVER_OUT}"
+                        --workpath "${CHATBOTSERVER_OUT}/_work"
+                        --specpath "${CHATBOTSERVER_OUT}/_spec"
+                        "${CHATBOTSERVER_SRC}"
+                DEPENDS "${CHATBOTSERVER_SRC}"
+                COMMENT "Empacotando ChatBotServer.exe (PyInstaller)"
+                VERBATIM)
+
+            add_custom_target(chatbot_server_exe DEPENDS "${CHATBOTSERVER_EXE}" SOURCES "${CHATBOTSERVER_SRC}")
+
+            # Garante que o .exe seja gerado antes do viewer_manifest copiar para a pasta do viewer.
+            add_dependencies(copy_w_viewer_manifest chatbot_server_exe)
+        endif ()
+    endif ()
+    # Fim da modificação.
+
     # Useful for remote debugging or profiling if set to target a shared drive. for example, brad sets it to "dist/secondlife" to deploy under
     # the build tree (and then I share that directory) or "f:/dist/secondlife" to deploy to a network mounted drive (although this can be slow).
     # this will also create an "unpacked" tarball at build-<platform>/newview/unpacked_<platform>_7_1_11_<build num>.tar

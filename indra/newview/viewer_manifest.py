@@ -677,6 +677,16 @@ class Windows_x86_64_Manifest(ViewerManifest):
                                         'llplugin', 'slplugin', self.args['configuration']),
                            "slplugin.exe")
 
+        # Modificado. (ChatBotServer: copia o ChatBotServer.exe gerado pelo PyInstaller/CMake em
+        # <build>/ChatBotServer/ para a pasta ChatBotServer ao lado do viewer. Vale tanto no dev
+        # build quanto no instalador. Pulado sem erro se o .exe nao existir.)
+        chatbotserver_exe = os.path.join(self.args['build'], "ChatBotServer", "ChatBotServer.exe")
+        if os.path.exists(chatbotserver_exe):
+            self.path(src=chatbotserver_exe, dst=os.path.join("ChatBotServer", "ChatBotServer.exe"))
+        else:
+            print("ChatBotServer.exe nao encontrado em %s -- pulando (PyInstaller rodou?)." % chatbotserver_exe)
+        # Fim da modificacao.
+
         # Get shared libs from the shared libs staging directory
         with self.prefix(src=os.path.join(self.args['build'], os.pardir,
                                           'sharedlibs', self.args['buildtype'])):
