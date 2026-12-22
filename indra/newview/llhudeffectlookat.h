@@ -72,7 +72,6 @@ protected:
 
     /*virtual*/ void update();
     /*virtual*/ void render();
-    void renderStar(const LLVector3& center); // Modificado. (Fun LookAt)
     /*virtual*/ void packData(LLMessageSystem *mesgsys);
     /*virtual*/ void unpackData(LLMessageSystem *mesgsys, S32 blocknum);
 
@@ -100,5 +99,6 @@ private:
 };
 
 void fsStartLookAtStar(); // Modificado. (Fun LookAt - inicia o broadcast dos raios)
+void fsStartRainbow(); // Modificado. (Fun Rainbow - inicia o arco-iris de particulas)
 
 #endif // LL_LLHUDEFFECTLOOKAT_H

@@ -3002,6 +3002,17 @@
              function="TogglePerAccountControl"
              parameter="FunLookAt" />
         </menu_item_check>
+        <!-- Modificado -->
+        <menu_item_check
+          label="Fun Rainbow"
+          name="Fun Rainbow">
+            <menu_item_check.on_check
+             function="CheckPerAccountControl"
+             parameter="FunRainbow" />
+            <menu_item_check.on_click
+             function="TogglePerAccountControl"
+             parameter="FunRainbow" />
+        </menu_item_check>
         <menu_item_check
           label="Chat Bot Local"
           name="Chat Bot Local...">

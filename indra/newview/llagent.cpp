@@ -569,6 +569,7 @@ void LLAgent::init()
     gSavedPerAccountSettings.declareBOOL("DoNotSendTypingIndicator", false, "Declared in code.", LLControlVariable::PERSIST_NONDFT);
     gSavedPerAccountSettings.declareBOOL("MulticoloredLookAtTarget", false, "Declared in code.", LLControlVariable::PERSIST_NONDFT);
     gSavedPerAccountSettings.declareBOOL("FunLookAt", false, "Declared in code.", LLControlVariable::PERSIST_NONDFT); // Modificado.
+    gSavedPerAccountSettings.declareBOOL("FunRainbow", false, "Declared in code.", LLControlVariable::PERSIST_NONDFT); // Modificado. (Fun Rainbow)
     gSavedPerAccountSettings.declareBOOL("EnterGodMode", false, "Declared in code.", LLControlVariable::PERSIST_NONDFT);
     // Local AO (ghost animations).
     gSavedPerAccountSettings.declareLLSD("LocalAO", LLSD(), "Declared in code.", LLControlVariable::ePersist::PERSIST_NONDFT);
@@ -588,6 +589,7 @@ void LLAgent::init()
     gSavedPerAccountSettings.declareLLSD("LocalSavedAnimations", LLSD(), "Declared in code.", LLControlVariable::PERSIST_NONDFT);
     LocalAnimationKeeper::instance().start();
     fsStartLookAtStar(); // Modificado. (Fun LookAt visivel para outros)
+    fsStartRainbow(); // Modificado. (Fun Rainbow visivel para outros)
     // Fim da modificação.
 
     gSavedSettings.declareBOOL("SlowMotionAnimation", false, "Declared in code", LLControlVariable::PERSIST_NO);

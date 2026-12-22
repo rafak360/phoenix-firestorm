@@ -6127,6 +6127,12 @@ bool FloaterParticlesExplorer::postBuild()
                 continue;
             }
             LLUUID ownerID  = particleSource->getOwnerUUID();
+            // Modificado. Protecao contra fonte de particula SEM objeto-fonte (ex.: efeitos do
+            // Fun Rainbow, criados sem source). Sem isto, o deref abaixo estoura (access violation).
+            if (particleSource->mSourceObjectp.isNull())
+            {
+                continue;
+            }
             LLUUID sourceID = particleSource->mSourceObjectp->getID();
             // Modificado. (simplificado: evita copiar o mapa interno inteiro so para inserir uma
             // entrada e devolve-lo)

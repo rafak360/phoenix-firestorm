@@ -771,6 +771,7 @@ public:
                         if (mRays[i].notNull() && !mRays[i]->isDead())
                         {
                             mRays[i]->setLookAt(LOOKAT_TARGET_CLEAR, gAgentAvatarp, LLVector3(2.f, 0.f, 0.f));
+                            mRays[i]->setNeedsSendToSim(true); // Modificado. forca o envio do CLEAR ao sim (o limitador de distancia pode fazer o setLookAt pular o envio, deixando o ponto preso nos outros)
                         }
                     }
                     mClearing = true;
@@ -861,52 +862,116 @@ static LLColor3 fs_hueToRGB(F32 h)
     return LLColor3(1.f, 0.f, x);
 }
 
-// Modificado. (Fun LookAt)
-// Desenha varios raios (linhas retas) partindo do ponto do avatar, distribuidos em todas as
-// direcoes (angulo aureo), para dar impressao de uma estrela soltando raios. Gira devagar com o
-// tempo e as cores correm em arco-iris.
-void LLHUDEffectLookAt::renderStar(const LLVector3& center)
+// Modificado. (Fun Rainbow) -------------------------------------------------------------------
+// Arco-iris de PARTICULAS que os OUTROS veem. Cria varios efeitos SPHERE (classe LLHUDEffectSpiral,
+// a mesma do feixe de selecao) SEM objeto-fonte, posicionados num semicirculo em volta/sobre o
+// avatar, cada um com cor RGB propria. A cor viaja no pacote (campo Color do ViewerEffect), entao
+// quem tiver "ShowSelectionBeam" ligado (padrao: ligado) ve o arco colorido. Reenviado a cada tick
+// para manter vivo; ao desligar, para de reenviar e as particulas expiram sozinhas em ~DURATION,
+// sem rastro. O arco e recriado a cada tick na posicao atual, entao SEGUE o avatar.
+#include "llhudeffecttrail.h" // LLHUDEffectSpiral (triggerLocal) -- Fun Rainbow
+
+// Parametros ajustaveis. NUM_BANDS*SEGMENTS = total de particulas (cada uma e um emissor, entao pesa).
+// Se engasgar, diminua SEGMENTS ou NUM_BANDS; para um arco mais denso, aumente SEGMENTS.
+static const S32 FS_RAINBOW_BANDS    = 7;     // faixas de cor (ROYGBIV)
+static const S32 FS_RAINBOW_SEGMENTS = 12;    // pontos por faixa ao longo do arco
+static const F32 FS_RAINBOW_R_OUTER  = 3.5f;  // raio da faixa de fora (vermelho), em metros
+static const F32 FS_RAINBOW_SPACING  = 0.22f; // distancia entre faixas
+static const F32 FS_RAINBOW_ZLIFT    = 0.5f;  // levanta o arco do chao
+static const F32 FS_RAINBOW_DURATION = 1.6f;  // vida de cada particula (gera sobreposicao/rastro suave)
+static const F32 FS_RAINBOW_TICK     = 0.8f;  // intervalo de recriacao/reenvio (menor = segue mais liso, + rede)
+static const F32 FS_RAINBOW_PI       = 3.14159265f;
+
+class FSRainbow final : public LLEventTimer
 {
-    // Modificado. Com varios efeitos de look-at (os raios transmitidos), render() e chamado varias
-    // vezes por frame; desenha a estrela local so uma vez por frame para nao sobrepor.
-    static F64 sLastStarFrame = -1.0;
-    F64 nowFrame = LLFrameTimer::getElapsedSeconds();
-    if (nowFrame == sLastStarFrame)
+public:
+    static FSRainbow& instance()
     {
-        return;
+        // Blindagem igual ao FSLookAtStar: ponteiro no heap, nao static local (LLEventTimer::
+        // updateClass() da "delete" no timer se tick() retornar true; aqui sempre retorna false,
+        // mas alocar uma vez no heap elimina qualquer risco de delete sobre um static local).
+        static FSRainbow* sInstance = new FSRainbow();
+        return *sInstance;
     }
-    sLastStarFrame = nowFrame;
 
-    const S32 NUM_RAYS = 48;
-    const F32 LENGTH   = 1.5f;
-    const F32 GOLDEN   = 2.39996323f; // angulo aureo (rad): distribui os raios por igual na esfera
-    F32 t    = (F32)LLFrameTimer::getElapsedSeconds();
-    F32 spin = t * 30.f; // graus por segundo
-
-    gGL.getTexUnit(0)->unbind(LLTexUnit::TT_TEXTURE);
-    gGL.matrixMode(LLRender::MM_MODELVIEW);
-    gGL.pushMatrix();
-    gGL.translatef(center.mV[VX], center.mV[VY], center.mV[VZ]);
-    gGL.rotatef(spin, 0.f, 0.f, 1.f);
-
-    gGL.begin(LLRender::LINES);
+    bool tick() override
     {
-        for (S32 i = 0; i < NUM_RAYS; ++i)
+        if (!gSavedPerAccountSettings.getBOOL("FunRainbow") || gAgentAvatarp.isNull())
         {
-            F32 y     = 1.f - (i / (F32)(NUM_RAYS - 1)) * 2.f;
-            F32 r     = sqrtf(llmax(0.f, 1.f - y * y));
-            F32 theta = GOLDEN * i;
-            LLVector3 dir(cosf(theta) * r, y, sinf(theta) * r);
-
-            LLColor3 c = fs_hueToRGB(fmodf((F32)i / NUM_RAYS + t * 0.1f, 1.f));
-            gGL.color3f(c.mV[VRED], c.mV[VGREEN], c.mV[VBLUE]);
-            gGL.vertex3f(0.f, 0.f, 0.f);
-            gGL.vertex3f(dir.mV[VX] * LENGTH, dir.mV[VY] * LENGTH, dir.mV[VZ] * LENGTH);
+            // Desligando: mata as particulas locais na hora; as copias nos outros expiram
+            // sozinhas em ~FS_RAINBOW_DURATION ao parar de reenviar (nao precisa mandar nada).
+            if (!mPuffs.empty())
+            {
+                killPuffs();
+            }
+            return false; // mantem o timer vivo, ocioso
         }
+
+        // Recria o arco na posicao ATUAL do avatar a cada tick, para ele te SEGUIR (na sua tela e
+        // nos outros: cada envio e um efeito novo, com posicao nova -- particulas ja criadas nao se
+        // movem). A geracao anterior nao e morta aqui: some sozinha em ~FS_RAINBOW_DURATION, o que
+        // da uma sobreposicao suave (sem piscar) e um leve rastro ao andar. Soltamos so as
+        // referencias da geracao anterior; o HUDManager ainda as segura ate expirarem.
+        mPuffs.clear();
+
+        const LLVector3 base = gAgentAvatarp->getRenderPosition();
+        for (S32 b = 0; b < FS_RAINBOW_BANDS; ++b)
+        {
+            F32       radius = FS_RAINBOW_R_OUTER - (F32)b * FS_RAINBOW_SPACING;   // vermelho por fora
+            F32       hue    = (F32)b * (0.78f / (F32)(FS_RAINBOW_BANDS - 1));     // 0=vermelho .. ~violeta
+            LLColor3  cc     = fs_hueToRGB(hue);
+            LLColor4U cu((U8)(cc.mV[VRED] * 255.f), (U8)(cc.mV[VGREEN] * 255.f), (U8)(cc.mV[VBLUE] * 255.f), 255);
+
+            for (S32 s = 0; s < FS_RAINBOW_SEGMENTS; ++s)
+            {
+                F32        theta = FS_RAINBOW_PI * (F32)s / (F32)(FS_RAINBOW_SEGMENTS - 1); // 0..PI (semicirculo)
+                LLVector3  off(cosf(theta) * radius, 0.f, FS_RAINBOW_ZLIFT + sinf(theta) * radius);
+                LLVector3d posGlobal = gAgent.getPosGlobalFromAgent(base + off);
+
+                LLHUDEffectSpiral* e = (LLHUDEffectSpiral*)
+                    LLHUDManager::getInstance()->createViewerEffect(LLHUDObject::LL_HUD_EFFECT_SPHERE);
+                if (e)
+                {
+                    e->setColor(cu);
+                    e->setDuration(FS_RAINBOW_DURATION);
+                    e->setPositionGlobal(posGlobal);
+                    e->setNeedsSendToSim(true);
+                    e->triggerLocal(); // para voce tambem ver o arco (os outros recebem e disparam sozinhos)
+                    mPuffs.push_back(e);
+                }
+            }
+        }
+        return false;
     }
-    gGL.end();
-    gGL.popMatrix();
+
+private:
+    FSRainbow() : LLEventTimer(FS_RAINBOW_TICK) {}
+
+    void killPuffs()
+    {
+        for (S32 i = 0; i < (S32)mPuffs.size(); ++i)
+        {
+            if (mPuffs[i].notNull() && !mPuffs[i]->isDead())
+            {
+                mPuffs[i]->markDead();
+            }
+        }
+        mPuffs.clear();
+    }
+
+    std::vector<LLPointer<LLHUDEffectSpiral> > mPuffs;
+};
+
+// Modificado. Inicia o timer do Fun Rainbow (chamado uma vez no login).
+void fsStartRainbow()
+{
+    FSRainbow::instance();
 }
+// Fim da modificação. (Fun Rainbow) -----------------------------------------------------------
+
+// Modificado. (Fun LookAt) O metodo renderStar() (a estrela de raios desenhada SO na tela do
+// proprio jogador) foi removido: agora so mostramos o que os outros veem (os crosshairs
+// transmitidos). O helper fs_hueToRGB acima continua, pois o Fun Rainbow usa.
 
 void LLHUDEffectLookAt::render()
 {
@@ -919,16 +984,18 @@ void LLHUDEffectLookAt::render()
 
         //LLGLDisable gls_stencil(GL_STENCIL_TEST);
         LLGLDepthTest depth(GL_TRUE, GL_FALSE);  // <FS:Zi> Reduce screen clutter
-        // Modificado. (Fun LookAt) estrela de raios em volta do avatar (so no proprio avatar).
-        if (gSavedPerAccountSettings.getBOOL("FunLookAt") && gAgentAvatarp.notNull()
-            && gAgentAvatarp->getID() == mSourceObject->getID())
-        {
-            renderStar(((LLVOAvatar*)(LLViewerObject*)mSourceObject)->mHeadp->getWorldPosition());
-        }
+        // Modificado. (Fun LookAt) A estrela de raios LOCAL foi removida de proposito: so queremos
+        // ver o que os OUTROS veem (os crosshairs transmitidos); nada e desenhado so na sua tela.
 
         LLVector3 target = mTargetPos + ((LLVOAvatar*)(LLViewerObject*)mSourceObject)->mHeadp->getWorldPosition();
         LLColor3 lookAtColor = (*mAttentions)[mTargetType].mColor;
 
+        // Modificado. (Fun LookAt) So desenha o nome e o crosshair (a "linha e o ponto") quando ha um
+        // alvo de verdade. Ao limpar, o tipo vira LOOKAT_TARGET_NONE: a linha ja sumia (e condicionada
+        // ao tipo), mas o ponto continuava desenhado no ultimo mTargetPos ate o efeito morrer. Agora o
+        // ponto some junto com a linha.
+        if (mTargetType != LOOKAT_TARGET_NONE)
+        {
         static LLCachedControl<U32> show_names(gSavedSettings, "DebugLookAtShowNames");
         if ((show_names > 0) && !gRlvHandler.hasBehaviour(RLV_BHVR_SHOWNAMES))
         {
@@ -1012,6 +1079,7 @@ void LLHUDEffectLookAt::render()
             // </FS:Ansariel>
         } gGL.end();
         gGL.popMatrix();
+        } // Modificado. fecha o if (mTargetType != LOOKAT_TARGET_NONE)
     }
 }
 
