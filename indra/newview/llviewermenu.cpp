@@ -5649,8 +5649,6 @@ class AvatarCrash final : public view_listener_t
     }
 };
 
-// Modificado. (StalkingThread removido -- AvatarStalk virou LLEventTimer de main-thread, mais abaixo)
-
 // Modificado.
 bool AutoLookAtTarget::sIsActive = false;
 
@@ -5720,50 +5718,19 @@ bool AutoLookAtTarget::handleEvent(const LLSD& userdata)
     return true;
 };
 
-// Modificado.
-bool   AvatarStalk::sIsRunning = false;
-LLUUID AvatarStalk::sTargetID;
-
-// Modificado. (AvatarStalk agora roda num LLEventTimer de main-thread, no lugar de uma LLThread de
-// fundo. Ele so controla o SEU proprio avatar via gAgent.startFollowPilot (autopilot ate o alvo);
-// nao envia nem faz nada ao outro avatar. Main-thread remove o race no shutdown, o delete de
-// LLThread estatica no atexit e a chamada da API de movimento fora da main-thread.)
-class AvatarStalkTimer final : public LLEventTimer
-{
-public:
-    static AvatarStalkTimer& instance()
-    {
-        static AvatarStalkTimer* sInstance = new AvatarStalkTimer();
-        return *sInstance;
-    }
-
-    bool tick() override
-    {
-        if (!AvatarStalk::sIsRunning)
-        {
-            return false; // ocioso, timer vivo
-        }
-        if (gObjectList.findObject(AvatarStalk::sTargetID))
-        {
-            gAgent.startFollowPilot(AvatarStalk::sTargetID, false, 2.0f);
-        }
-        else
-        {
-            AvatarStalk::sIsRunning = false; // alvo sumiu: para
-        }
-        return false;
-    }
-
-private:
-    AvatarStalkTimer() : LLEventTimer(0.5f) {} // equivalente ao Sleep(500) antigo
-};
+// Modificado. (Stalk) So liga e desliga; quem anda com o avatar e o FSAvatarFollow, em llagent.cpp.
+void fsStartFollow(const LLUUID& avatar_id);
+void fsStopFollow();
 
 // Modificado.
 bool AvatarStalk::handleEvent(const LLSD& userdata)
 {
-    AvatarStalk::sTargetID  = LLToolPie::getInstance()->getPick().getObjectID();
-    AvatarStalk::sIsRunning = true;
-    AvatarStalkTimer::instance(); // garante o timer de main-thread
+    // O clique pode ter pego um anexo: segue o avatar que o veste.
+    LLVOAvatar* avatar = find_avatar_from_object(LLToolPie::getInstance()->getPick().getObjectID());
+    if (avatar)
+    {
+        fsStartFollow(avatar->getID());
+    }
     return true;
 }
 
@@ -5772,7 +5739,7 @@ class StopAvatarStalk final : public view_listener_t
 {
     bool handleEvent(const LLSD& userdata) override
     {
-        AvatarStalk::sIsRunning = false;
+        fsStopFollow();
         return true;
     }
 };

@@ -406,10 +406,6 @@ private:
 // Modificado.
 class AvatarStalk final : public view_listener_t
 {
-public:
-    static bool   sIsRunning; // Modificado. (main-thread via LLEventTimer; sem LLThread/volatile)
-    static LLUUID sTargetID;
-
 private:
     bool handleEvent(const LLSD& userdata) override;
 };
