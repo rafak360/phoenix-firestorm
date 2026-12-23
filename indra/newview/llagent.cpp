@@ -561,6 +561,7 @@ void LLAgent::updateFSAlwaysFly(const LLSD &data)
 //-----------------------------------------------------------------------------
 #include "animationexplorer.h" // Modificado. (para LocalAnimationKeeper usado em init())
 #include "llhudeffectlookat.h" // Modificado. (para fsStartLookAtStar)
+void fsStartBotNavigation(); // Modificado. (Bot Navigation - piloto automatico; definido mais abaixo)
 void LLAgent::init()
 {
     mMoveTimer.start();
@@ -570,6 +571,7 @@ void LLAgent::init()
     gSavedPerAccountSettings.declareBOOL("MulticoloredLookAtTarget", false, "Declared in code.", LLControlVariable::PERSIST_NONDFT);
     gSavedPerAccountSettings.declareBOOL("FunLookAt", false, "Declared in code.", LLControlVariable::PERSIST_NONDFT); // Modificado.
     gSavedPerAccountSettings.declareBOOL("FunRainbow", false, "Declared in code.", LLControlVariable::PERSIST_NONDFT); // Modificado. (Fun Rainbow)
+    gSavedPerAccountSettings.declareBOOL("BotNavigation", false, "Declared in code.", LLControlVariable::PERSIST_NONDFT); // Modificado. (Bot Navigation)
     gSavedPerAccountSettings.declareBOOL("EnterGodMode", false, "Declared in code.", LLControlVariable::PERSIST_NONDFT);
     // Local AO (ghost animations).
     gSavedPerAccountSettings.declareLLSD("LocalAO", LLSD(), "Declared in code.", LLControlVariable::ePersist::PERSIST_NONDFT);
@@ -590,6 +592,7 @@ void LLAgent::init()
     LocalAnimationKeeper::instance().start();
     fsStartLookAtStar(); // Modificado. (Fun LookAt visivel para outros)
     fsStartRainbow(); // Modificado. (Fun Rainbow visivel para outros)
+    fsStartBotNavigation(); // Modificado. (Bot Navigation - piloto automatico)
     // Fim da modificação.
 
     gSavedSettings.declareBOOL("SlowMotionAnimation", false, "Declared in code", LLControlVariable::PERSIST_NO);
@@ -2138,6 +2141,630 @@ bool LLAgent::getRejectAllGroupInvites() const
 }
 
 // </FS:PP> Option to block/reject all group invites
+
+// Modificado. (Bot Navigation) -----------------------------------------------------------------
+// Piloto automatico: o SEU avatar passeia sozinho pela regiao, como se alguem estivesse jogando.
+// - Caminho: o autopilot do viewer so anda em linha reta e nao enxerga objetos. Antes de cada trecho
+//   o bot percorre o caminho em passos de 1 m com raycast: precisa haver chao (terreno OU objeto) sem
+//   degrau/queda grande, sem agua e sem parede na altura do corpo.
+// - Exploracao: lembra por onde passou e onde bateu; prefere lugares novos e curvas suaves.
+// - Ritmo: emenda trechos sem parar; nas pausas olha em volta ou para quem estiver perto.
+// - Se voce andar com o avatar, ele espera voce terminar antes de continuar.
+// Limites: os raios veem a forma visual (nao a fisica) e so o que o viewer ja carregou.
+// Liga/desliga pela setting "BotNavigation" (menu Cheats).
+#include "lleventtimer.h"
+#include "llframetimer.h"
+#include "llrand.h"
+#include <algorithm>
+#include <map>
+#include <vector>
+
+// Parametros ajustaveis.
+static const F32 FS_BOTNAV_TICK        = 0.02f; // intervalo do timer; curto para girar suave (s)
+static const F64 FS_BOTNAV_DECIDE      = 0.1;   // intervalo de decisao (s)
+static const F32 FS_BOTNAV_MIN_DIST    = 6.f;   // trecho desejado: minimo (m)
+static const F32 FS_BOTNAV_MAX_DIST    = 18.f;  // trecho desejado: maximo (m)
+static const F32 FS_BOTNAV_SHORT_DIST  = 3.f;   // menor trecho aceito em lugar apertado (m)
+static const F32 FS_BOTNAV_STOP_DIST   = 1.2f;  // distancia de parada do autopilot (m)
+static const F32 FS_BOTNAV_CHAIN       = 0.7f;  // chance de emendar o proximo trecho sem parar (0 a 1)
+static const F32 FS_BOTNAV_CHAIN_DIST  = 3.6f;  // emenda quando falta isto para chegar (m)
+static const F32 FS_BOTNAV_PAUSE_MIN   = 1.f;   // pausa: minima (s)
+static const F32 FS_BOTNAV_PAUSE_MAX   = 5.f;   // pausa: maxima (s)
+static const F32 FS_BOTNAV_LONG_PAUSE  = 8.f;   // pausa extra ocasional (s)
+static const F64 FS_BOTNAV_USER_WAIT   = 5.0;   // espera depois que voce mexe no avatar (s)
+static const F32 FS_BOTNAV_CHAIN_TURN  = 0.8f;  // curva maxima ao emendar; andando, curva fechada
+                                               // sairia do caminho verificado (rad)
+static const F32 FS_BOTNAV_LOOK_RATE   = 1.8f;  // velocidade maxima ao olhar em volta (rad/s)
+static const F32 FS_BOTNAV_TURN_RATE   = 4.f;   // velocidade maxima ao virar para andar (rad/s)
+static const F32 FS_BOTNAV_PEOPLE_DIST = 10.f;  // distancia em que repara nas pessoas (m)
+static const F32 FS_BOTNAV_MARGIN      = 4.f;   // margem das bordas da regiao (m)
+static const F32 FS_BOTNAV_MAX_RISE    = 0.8f;  // subida maxima por metro (m)
+static const F32 FS_BOTNAV_MAX_DROP    = 1.2f;  // descida maxima por metro (m)
+static const S32 FS_BOTNAV_DIRECTIONS  = 24;    // direcoes avaliadas por decisao (barato)
+static const S32 FS_BOTNAV_SCANS       = 12;    // quantas das melhores sao testadas com raycast
+static const F64 FS_BOTNAV_MEMORY      = 300.0; // tempo ate um lugar visitado voltar a ser "novo" (s)
+static const F64 FS_BOTNAV_BLOCKED     = 90.0;  // tempo que evita um lugar onde bateu (s)
+
+class FSBotNavigation final : public LLEventTimer
+{
+public:
+    static void create()
+    {
+        // Ponteiro no heap: LLEventTimer pode dar delete no timer, entao nao usar static local.
+        static FSBotNavigation* sInstance = new FSBotNavigation();
+        (void)sInstance;
+    }
+
+    bool tick() override
+    {
+        if (!gSavedPerAccountSettings.getBOOL("BotNavigation"))
+        {
+            stopLeg();
+            mEnabled = false;
+            return false; // timer continua vivo, ocioso
+        }
+        if (!isAgentAvatarValid() || !gAgent.getRegion())
+        {
+            mEnabled = mWalking = false; // teleporte/carregando
+            return false;
+        }
+
+        const F64        now = LLFrameTimer::getElapsedSeconds();
+        const LLVector3d pos = gAgent.getPositionGlobal();
+        if (!mEnabled || distance2D(pos, mLastPos) > 20.f) // acabou de ligar ou teleportou
+        {
+            reset(now, pos);
+        }
+        const F32 dt = (F32)(now - mLastTick);
+        mLastTick = now;
+        mLastPos  = pos;
+
+        if (gAgentAvatarp->isSitting() || gAgent.getFlying())
+        {
+            stopLeg();
+            mAligning = mTurning = false;
+            setStatus(gAgent.getFlying() ? "paused: avatar is flying (land to continue)"
+                                         : "paused: avatar is sitting (stand up to continue)");
+            return false;
+        }
+        if (!mWalking && !gAgent.getAutoPilot())
+        {
+            if (!mAligning && now < mPauseUntil && now >= mNextLook)
+            {
+                chooseLook(now);
+            }
+            turnBody(dt); // todo tick, para o giro sair suave
+        }
+        if (now >= mNextDecision)
+        {
+            mNextDecision = now + FS_BOTNAV_DECIDE;
+            decide(now, pos);
+        }
+        return false;
+    }
+
+private:
+    FSBotNavigation() : LLEventTimer(FS_BOTNAV_TICK) {}
+
+    struct Direction
+    {
+        F32 mHeading;
+        F32 mWanted;
+        F32 mScore;
+    };
+
+    void reset(F64 now, const LLVector3d& pos)
+    {
+        mHeading      = currentHeading(); // comeca para onde o avatar ja olha
+        mLastTick     = now;
+        mSpeedAt      = now;
+        mSpeedPos     = pos;
+        mSpeed        = 0.f;
+        mPauseUntil   = now;
+        mNextDecision = now;
+        mWalking      = false;
+        mAligning     = false;
+        mTurning      = false;
+        mBlocked      = false;
+        mNoPathCount  = 0;
+        mVisited.clear();
+        mBlockedSpots.clear();
+        mStatus.clear();
+        mEnabled      = true;
+    }
+
+    void decide(F64 now, const LLVector3d& pos)
+    {
+        if (now - mSpeedAt >= 0.5)
+        {
+            mSpeed    = distance2D(pos, mSpeedPos) / (F32)(now - mSpeedAt);
+            mSpeedPos = pos;
+            mSpeedAt  = now;
+        }
+        if (mVisited.size() > 5000)
+        {
+            mVisited.clear();
+        }
+        mVisited[cellOf(pos)] = now;
+
+        if (mWalking)
+        {
+            updateLeg(now, pos);
+            return;
+        }
+        if (gAgent.getAutoPilot() || (mSpeed > 1.f && now - mLegEndedAt > 1.5))
+        {
+            mPauseUntil = llmax(mPauseUntil, now + FS_BOTNAV_USER_WAIT); // voce esta no controle
+            mNextLook   = mPauseUntil;
+            mTurning    = false;
+            mAligning   = false;
+            return;
+        }
+        if (mAligning)
+        {
+            if (!mTurning || now >= mAlignUntil)
+            {
+                startLeg(); // ja esta de frente para o destino
+            }
+            return;
+        }
+        if (now < mPauseUntil)
+        {
+            return;
+        }
+        if (pickTarget(now, F_PI))
+        {
+            mNoPathCount = 0;
+            mAligning    = true; // vira primeiro e anda depois
+            mAlignUntil  = now + 2.0;
+            mTurning     = true;
+            mLookHeading = mHeading;
+        }
+        else
+        {
+            ++mNoPathCount;
+            mPauseUntil = now + 1.0;
+            if (mNoPathCount >= 5)
+            {
+                setStatus("no walkable path found around the avatar");
+            }
+        }
+    }
+
+    void startLeg()
+    {
+        mBlocked  = false;
+        mWalking  = true;
+        mAligning = false;
+        mTurning  = false;
+        mChain    = ll_frand(1.f) < FS_BOTNAV_CHAIN;
+        setStatus("walking");
+        // Nome vazio de proposito: com nome, o viewer mostra o aviso "Cancelled" a cada interrupcao.
+        gAgent.startAutoPilotGlobal(mTarget, std::string(), NULL, NULL, NULL,
+                                    FS_BOTNAV_STOP_DIST, 0.03f, false); // false = anda, nao voa
+    }
+
+    void updateLeg(F64 now, const LLVector3d& pos)
+    {
+        const F32 remaining = distance2D(pos, mTarget);
+        if (gAgent.getAutoPilot())
+        {
+            if (!ownsAutoPilot())
+            {
+                mWalking = false; // voce mandou o avatar para outro lugar: nao interfere
+            }
+            else if (avatarAhead())
+            {
+                gAgent.stopAutoPilot(); // alguem entrou na frente
+                beginPause(now, 0.5f + ll_frand(1.5f));
+            }
+            else if (mChain && remaining < FS_BOTNAV_CHAIN_DIST)
+            {
+                mChain = false; // se nao achar continuacao, termina este trecho normalmente
+                if (pickTarget(now, FS_BOTNAV_CHAIN_TURN))
+                {
+                    startLeg();
+                }
+            }
+            return;
+        }
+
+        if (remaining < FS_BOTNAV_STOP_DIST + 1.f) // chegou
+        {
+            F32 pause = FS_BOTNAV_PAUSE_MIN + ll_frand(FS_BOTNAV_PAUSE_MAX - FS_BOTNAV_PAUSE_MIN);
+            if (ll_frand(1.f) < 0.15f)
+            {
+                pause += FS_BOTNAV_LONG_PAUSE; // as vezes para mais, como se observasse algo
+            }
+            beginPause(now, pause);
+        }
+        else if (mSpeed > 1.f) // parou no meio, mas estava andando bem: foi voce que interrompeu
+        {
+            beginPause(now, (F32)FS_BOTNAV_USER_WAIT);
+            mNextLook = mPauseUntil;
+        }
+        else // empacou em algo que os raios nao viram: guarda o lugar e tenta outra direcao
+        {
+            LLVector3d spot = pos;
+            spot.mdV[VX] += cosf(mHeading) * 0.8f;
+            spot.mdV[VY] += sinf(mHeading) * 0.8f;
+            mBlockedSpots.push_back(std::make_pair(now, spot));
+            mBlocked = true;
+            beginPause(now, 0.4f + ll_frand(0.8f));
+            mNextLook = mPauseUntil;
+        }
+    }
+
+    void beginPause(F64 now, F32 seconds)
+    {
+        mWalking    = false;
+        mTurning    = false;
+        mLegEndedAt = now;
+        mPauseUntil = now + seconds;
+        mNextLook   = now + 0.4 + ll_frand(1.f);
+    }
+
+    static F32 currentHeading()
+    {
+        const LLVector3 at = gAgent.getAtAxis();
+        return atan2f(at.mV[VY], at.mV[VX]);
+    }
+
+    static F32 wrapAngle(F32 angle) // para -pi..pi
+    {
+        return atan2f(sinf(angle), cosf(angle));
+    }
+
+    // Escolhe para onde olhar durante a pausa: as vezes para alguem perto, senao para um lado.
+    void chooseLook(F64 now)
+    {
+        mNextLook    = now + 1.5 + ll_frand(3.f);
+        mTurning     = true;
+        mLookHeading = currentHeading() + (ll_frand(2.f) - 1.f) * 1.3f;
+        const std::vector<LLVector3d> people = peopleNearby(FS_BOTNAV_PEOPLE_DIST);
+        if (!people.empty() && ll_frand(1.f) < 0.6f)
+        {
+            const LLVector3d& person = people[(size_t)ll_frand((F32)people.size()) % people.size()];
+            mLookHeading = atan2f((F32)(person.mdV[VY] - mLastPos.mdV[VY]), (F32)(person.mdV[VX] - mLastPos.mdV[VX]));
+        }
+    }
+
+    // Gira o corpo um pouco por tick ate mLookHeading, desacelerando no final.
+    void turnBody(F32 dt)
+    {
+        if (!mTurning)
+        {
+            return;
+        }
+        const F32 left = wrapAngle(mLookHeading - currentHeading());
+        const F32 most = (mAligning ? FS_BOTNAV_TURN_RATE : FS_BOTNAV_LOOK_RATE) * dt;
+        gAgent.yaw(llclamp(left * llmin(1.f, 6.f * dt), -most, most));
+        mTurning = fabsf(left) > 0.08f;
+    }
+
+    static std::vector<LLVector3d> peopleNearby(F32 radius)
+    {
+        const LLVector3d me = gAgent.getPositionGlobal();
+        std::vector<LLVector3d> all, others;
+        LLWorld::getInstance()->getAvatars(NULL, &all, me, radius);
+        for (const LLVector3d& person : all)
+        {
+            if (distance2D(person, me) > 0.3f) // a lista inclui o proprio avatar
+            {
+                others.push_back(person);
+            }
+        }
+        return others;
+    }
+
+    // Memoria do passeio em celulas de 4 m (com altura, para separar andares).
+    typedef std::pair<S32, std::pair<S32, S32> > cell_t;
+    static cell_t cellOf(const LLVector3d& pos)
+    {
+        return cell_t((S32)floor(pos.mdV[VZ] / 4.0),
+                      std::make_pair((S32)floor(pos.mdV[VX] / 4.0), (S32)floor(pos.mdV[VY] / 4.0)));
+    }
+
+    // 1 = nunca passou (ou faz tempo), 0 = acabou de passar.
+    F32 novelty(const LLVector3d& pos, F64 now) const
+    {
+        std::map<cell_t, F64>::const_iterator it = mVisited.find(cellOf(pos));
+        return it == mVisited.end() ? 1.f : (F32)llclamp((now - it->second) / FS_BOTNAV_MEMORY, 0.0, 1.0);
+    }
+
+    // Nota de uma direcao sem usar raycast: lugar novo e curva suave ganham; onde bateu perde.
+    F32 scoreDirection(const LLVector3d& pos, F32 heading, F32 wanted, F64 now, const std::vector<LLVector3d>& people) const
+    {
+        const LLVector3d dir(cosf(heading), sinf(heading), 0.0);
+        F32 fresh = 0.f;
+        S32 count = 0;
+        for (F32 d = 4.f; d <= wanted; d += 4.f)
+        {
+            fresh += novelty(pos + dir * d, now);
+            ++count;
+        }
+        const F32 turn  = fabsf(wrapAngle(heading - mHeading)) / F_PI; // 0 em frente, 1 para tras
+        F32       score = fresh / (F32)llmax(1, count) + (mBlocked ? 0.4f : -0.4f) * turn + ll_frand(0.3f);
+
+        for (const std::pair<F64, LLVector3d>& blocked : mBlockedSpots)
+        {
+            const LLVector3d delta = blocked.second - pos;
+            const F64 along  = delta.mdV[VX] * dir.mdV[VX] + delta.mdV[VY] * dir.mdV[VY];
+            const F64 beside = delta.mdV[VX] * dir.mdV[VY] - delta.mdV[VY] * dir.mdV[VX];
+            if (along > 0.0 && along < wanted && fabs(beside) < 1.0)
+            {
+                score -= 2.f;
+            }
+        }
+        for (const LLVector3d& person : people)
+        {
+            if (distance2D(pos + dir * wanted, person) < 2.5f)
+            {
+                score -= 0.5f; // nao termina o trecho colado em alguem
+            }
+        }
+        return score;
+    }
+
+    static F32 distance2D(const LLVector3d& a, const LLVector3d& b)
+    {
+        const F64 dx = a.mdV[VX] - b.mdV[VX];
+        const F64 dy = a.mdV[VY] - b.mdV[VY];
+        return (F32)sqrt(dx * dx + dy * dy);
+    }
+
+    // O autopilot ajusta o Z do destino, entao compara so X/Y.
+    bool ownsAutoPilot() const
+    {
+        return distance2D(gAgent.getAutoPilotTargetGlobal(), mTarget) < 0.1f;
+    }
+
+    void stopLeg()
+    {
+        if (mWalking && gAgent.getAutoPilot() && ownsAutoPilot())
+        {
+            gAgent.stopAutoPilot(true);
+        }
+        mWalking = false;
+    }
+
+    // Avisa na tela e no log so quando o estado muda.
+    void setStatus(const std::string& status)
+    {
+        if (status == mStatus)
+        {
+            return;
+        }
+        mStatus = status;
+        LL_INFOS("BotNavigation") << status << LL_ENDL;
+        LLSD args;
+        args["MESSAGE"] = "Bot Navigation: " + status;
+        LLNotificationsUtil::add("SystemMessageTip", args);
+    }
+
+    // Primeiro objeto solido entre dois pontos. Ignora o proprio avatar, seus anexos e phantom.
+    static LLViewerObject* castRay(const LLVector3d& from, const LLVector3d& to, LLVector3d* hit_pos)
+    {
+        LLVector3       start = gAgent.getPosAgentFromGlobal(from);
+        const LLVector3 end   = gAgent.getPosAgentFromGlobal(to);
+        LLVector3       dir   = end - start;
+        dir.normalize();
+
+        for (S32 i = 0; i < 8; ++i)
+        {
+            LLVector4a ray_start, ray_end, hit;
+            ray_start.load3(start.mV);
+            ray_end.load3(end.mV);
+            S32 face = -1;
+            LLViewerObject* obj = gPipeline.lineSegmentIntersectInWorld(ray_start, ray_end,
+                true /*transparente*/, false /*rigged*/, true /*nao selecionavel*/, false /*probes*/,
+                &face, NULL, NULL, &hit);
+            if (!obj)
+            {
+                return NULL;
+            }
+            const LLVector3 pos(hit.getF32ptr());
+            const bool is_self = obj == (LLViewerObject*)gAgentAvatarp.get()
+                                 || (obj->isAttachment() && obj->getAvatar() == (LLVOAvatar*)gAgentAvatarp.get());
+            if (!is_self && !obj->flagPhantom())
+            {
+                if (hit_pos)
+                {
+                    *hit_pos = gAgent.getPosGlobalFromAgent(pos);
+                }
+                return obj;
+            }
+            start = pos + dir * 0.05f; // atravessa o que foi ignorado e continua
+            if ((end - start) * dir <= 0.f)
+            {
+                return NULL;
+            }
+        }
+        return NULL;
+    }
+
+    // Altura do chao (objeto ou terreno) sob o ponto, perto da altura atual dos pes.
+    static bool findGround(const LLVector3d& point, F64 foot_z, F64* ground_z)
+    {
+        LLVector3d top(point), bottom(point), hit;
+        top.mdV[VZ]    = foot_z + FS_BOTNAV_MAX_RISE + 0.4;
+        bottom.mdV[VZ] = foot_z - FS_BOTNAV_MAX_DROP;
+
+        bool found = false;
+        if (castRay(top, bottom, &hit))
+        {
+            *ground_z = hit.mdV[VZ];
+            found     = true;
+        }
+        const F64 land = LLWorld::getInstance()->resolveLandHeightGlobal(point);
+        if (land >= bottom.mdV[VZ] && (!found || land > *ground_z))
+        {
+            *ground_z = land;
+            found     = true;
+        }
+        return found && *ground_z - foot_z <= FS_BOTNAV_MAX_RISE;
+    }
+
+    // Quantos metros da para andar nesse rumo. 'end' recebe o ultimo ponto bom (Z = pes).
+    static F32 scanPath(const LLVector3d& feet, F32 heading, F32 wanted, bool check_walls, LLVector3d* end)
+    {
+        LLViewerRegion*  region = gAgent.getRegion();
+        const LLVector3d origin = region->getOriginGlobal();
+        const F64        limit  = region->getWidth() - FS_BOTNAV_MARGIN;
+        const F64        water  = region->getWaterHeight() - 0.5;
+        const LLVector3d dir(cosf(heading), sinf(heading), 0.0);
+        const LLVector3d side(-dir.mdV[VY] * 0.3, dir.mdV[VX] * 0.3, 0.0); // meia largura do corpo
+
+        LLVector3d prev = feet;
+        F32        done = 0.f;
+        while (done + 1.f <= wanted)
+        {
+            LLVector3d       next  = prev + dir;
+            const LLVector3d local = next - origin;
+            if (local.mdV[VX] < FS_BOTNAV_MARGIN || local.mdV[VX] > limit
+                || local.mdV[VY] < FS_BOTNAV_MARGIN || local.mdV[VY] > limit)
+            {
+                break;
+            }
+            F64 ground = 0.0;
+            if (!findGround(next, prev.mdV[VZ], &ground))
+            {
+                break; // buraco, borda de plataforma ou degrau alto
+            }
+            // Meio passo para cada lado tambem precisa de chao, para nao andar rente a uma borda.
+            F64 unused = 0.0;
+            if (!findGround(next + side * 1.7, ground, &unused) || !findGround(next - side * 1.7, ground, &unused))
+            {
+                break;
+            }
+            if (ground < water && feet.mdV[VZ] >= water)
+            {
+                break; // entraria na agua
+            }
+            next.mdV[VZ] = ground;
+
+            if (check_walls)
+            {
+                const LLVector3d knee(0.0, 0.0, 0.6), chest(0.0, 0.0, 1.2);
+                if (castRay(prev + knee, next + knee, NULL)
+                    || castRay(prev + chest + side, next + chest + side, NULL)
+                    || castRay(prev + chest - side, next + chest - side, NULL))
+                {
+                    break;
+                }
+            }
+            prev  = next;
+            done += 1.f;
+        }
+        *end = prev;
+        return done;
+    }
+
+    // Escolhe o proximo destino: da nota a todas as direcoes e testa as melhores com raycast.
+    // max_turn limita a curva em relacao ao rumo atual.
+    bool pickTarget(F64 now, F32 max_turn)
+    {
+        const LLVector3d pos    = gAgent.getPositionGlobal();
+        const F32        pelvis = gAgentAvatarp->getPelvisToFoot();
+        LLVector3d       feet   = pos;
+        feet.mdV[VZ] -= pelvis;
+
+        mBlockedSpots.erase(std::remove_if(mBlockedSpots.begin(), mBlockedSpots.end(),
+            [now](const std::pair<F64, LLVector3d>& spot) { return now - spot.first > FS_BOTNAV_BLOCKED; }),
+            mBlockedSpots.end());
+
+        // Se os raios acusarem parede em toda volta varias vezes (ex.: esfera decorativa gigante),
+        // tenta um trecho curto sem checar parede. O chao continua sendo checado.
+        const bool check_walls = mNoPathCount < 3;
+        const std::vector<LLVector3d> people = peopleNearby(FS_BOTNAV_MAX_DIST + 3.f);
+        std::vector<Direction> directions;
+        const F32 offset = ll_frand(F_TWO_PI);
+        for (S32 i = 0; i < FS_BOTNAV_DIRECTIONS; ++i)
+        {
+            Direction d;
+            d.mHeading = wrapAngle(offset + F_TWO_PI * (F32)i / (F32)FS_BOTNAV_DIRECTIONS);
+            if (fabsf(wrapAngle(d.mHeading - mHeading)) > max_turn)
+            {
+                continue;
+            }
+            d.mWanted  = check_walls ? FS_BOTNAV_MIN_DIST + ll_frand(FS_BOTNAV_MAX_DIST - FS_BOTNAV_MIN_DIST)
+                                     : FS_BOTNAV_SHORT_DIST + 1.f;
+            d.mScore   = scoreDirection(pos, d.mHeading, d.mWanted, now, people);
+            directions.push_back(d);
+        }
+        std::sort(directions.begin(), directions.end(),
+                  [](const Direction& a, const Direction& b) { return a.mScore > b.mScore; });
+
+        bool found = false;
+        F32  best  = 0.f;
+        for (S32 i = 0; i < llmin(FS_BOTNAV_SCANS, (S32)directions.size()); ++i)
+        {
+            const Direction& d = directions[i];
+            LLVector3d end;
+            const F32 dist = scanPath(feet, d.mHeading, d.mWanted, check_walls, &end);
+            if (dist < FS_BOTNAV_SHORT_DIST)
+            {
+                continue;
+            }
+            const F32 value = d.mScore + dist * 0.15f;
+            if (!found || value > best)
+            {
+                found    = true;
+                best     = value;
+                mHeading = d.mHeading;
+                mTarget  = end;
+                mTarget.mdV[VZ] += pelvis; // o autopilot mede a partir da pelve
+            }
+            if (dist >= FS_BOTNAV_MIN_DIST - 1.f)
+            {
+                break; // caminho bom na melhor direcao que sobrou: nao gasta mais raios
+            }
+        }
+        return found;
+    }
+
+    // Outro avatar parado logo a frente?
+    bool avatarAhead() const
+    {
+        LLVector3d from = gAgent.getPositionGlobal();
+        LLVector3d dir  = mTarget - from;
+        dir.mdV[VZ] = 0.0;
+        dir.normalize();
+        LLViewerObject* obj = castRay(from, from + dir * 1.5, NULL);
+        return obj && (obj->isAvatar() || obj->isAttachment());
+    }
+
+    bool        mEnabled{ false };
+    bool        mWalking{ false };
+    bool        mBlocked{ false };
+    bool        mChain{ false };
+    bool        mTurning{ false };
+    bool        mAligning{ false };
+    S32         mNoPathCount{ 0 };
+    F64         mLastTick{ 0.0 };
+    F64         mNextDecision{ 0.0 };
+    F64         mPauseUntil{ 0.0 };
+    F64         mAlignUntil{ 0.0 };
+    F64         mLegEndedAt{ 0.0 };
+    F64         mNextLook{ 0.0 };
+    F64         mSpeedAt{ 0.0 };
+    F32         mSpeed{ 0.f };
+    F32         mHeading{ 0.f };
+    F32         mLookHeading{ 0.f };
+    LLVector3d  mTarget;
+    LLVector3d  mLastPos;
+    LLVector3d  mSpeedPos;
+    std::string mStatus;
+    std::map<cell_t, F64>                    mVisited;      // celula -> ultima passagem
+    std::vector<std::pair<F64, LLVector3d> > mBlockedSpots; // onde empacou e quando
+};
+
+// Modificado. Inicia o piloto automatico (chamado uma vez em LLAgent::init()).
+void fsStartBotNavigation()
+{
+    FSBotNavigation::create();
+}
+// Fim da modificação. (Bot Navigation) ---------------------------------------------------------
 
 //-----------------------------------------------------------------------------
 // startAutoPilotGlobal()

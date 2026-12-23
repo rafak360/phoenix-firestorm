@@ -3013,6 +3013,17 @@
              function="TogglePerAccountControl"
              parameter="FunRainbow" />
         </menu_item_check>
+        <!-- Modificado -->
+        <menu_item_check
+          label="Bot Navigation (autopilot)"
+          name="Bot Navigation">
+            <menu_item_check.on_check
+             function="CheckPerAccountControl"
+             parameter="BotNavigation" />
+            <menu_item_check.on_click
+             function="TogglePerAccountControl"
+             parameter="BotNavigation" />
+        </menu_item_check>
         <menu_item_check
           label="Chat Bot Local"
           name="Chat Bot Local...">

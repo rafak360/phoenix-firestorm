@@ -731,7 +731,6 @@ void LLHUDEffectLookAt::setSourceObject(LLViewerObject* objectp)
 // render()
 //-----------------------------------------------------------------------------
 // Modificado. (Fun LookAt)
-// Converte matiz (0..1) em RGB vivo, para colorir os raios da estrela.
 #include "llframetimer.h"
 // Modificado. (Fun LookAt - versao que os OUTROS veem)
 // Cria N efeitos de look-at proprios (fonte = seu avatar) em volta da cabeca e os reenvia a ~4x/s.
@@ -850,96 +849,69 @@ void fsStartLookAtStar()
     FSLookAtStar::instance();
 }
 
-static LLColor3 fs_hueToRGB(F32 h)
-{
-    h = fmodf(h, 1.f) * 6.f;
-    F32 x = 1.f - fabsf(fmodf(h, 2.f) - 1.f);
-    if (h < 1.f) return LLColor3(1.f, x, 0.f);
-    if (h < 2.f) return LLColor3(x, 1.f, 0.f);
-    if (h < 3.f) return LLColor3(0.f, 1.f, x);
-    if (h < 4.f) return LLColor3(0.f, x, 1.f);
-    if (h < 5.f) return LLColor3(x, 0.f, 1.f);
-    return LLColor3(1.f, 0.f, x);
-}
-
 // Modificado. (Fun Rainbow) -------------------------------------------------------------------
-// Arco-iris de PARTICULAS que os OUTROS veem. Cria varios efeitos SPHERE (classe LLHUDEffectSpiral,
-// a mesma do feixe de selecao) SEM objeto-fonte, posicionados num semicirculo em volta/sobre o
-// avatar, cada um com cor RGB propria. A cor viaja no pacote (campo Color do ViewerEffect), entao
-// quem tiver "ShowSelectionBeam" ligado (padrao: ligado) ve o arco colorido. Reenviado a cada tick
-// para manter vivo; ao desligar, para de reenviar e as particulas expiram sozinhas em ~DURATION,
-// sem rastro. O arco e recriado a cada tick na posicao atual, entao SEGUE o avatar.
-#include "llhudeffecttrail.h" // LLHUDEffectSpiral (triggerLocal) -- Fun Rainbow
+// Arco-iris de particulas que os OUTROS tambem veem: varios efeitos SPHERE (LLHUDEffectSpiral) sem
+// objeto-fonte, cada um com posicao e cor proprias (as duas viajam no pacote ViewerEffect).
+// O tamanho de cada mancha e fixo no viewer de quem recebe: as particulas giram num raio de 1 m
+// e sobem 1 m. Por isso as faixas ficam a mais de 1 m uma da outra; mais perto, as cores se misturam.
+// Quem recebe nao move um efeito ja criado: parado, so renovamos os mesmos; ao andar ou virar,
+// criamos o arco de novo no lugar novo e o antigo expira sozinho.
+#include "llhudeffecttrail.h" // LLHUDEffectSpiral
 
-// Parametros ajustaveis. NUM_BANDS*SEGMENTS = total de particulas (cada uma e um emissor, entao pesa).
-// Se engasgar, diminua SEGMENTS ou NUM_BANDS; para um arco mais denso, aumente SEGMENTS.
-static const S32 FS_RAINBOW_BANDS    = 7;     // faixas de cor (ROYGBIV)
-static const S32 FS_RAINBOW_SEGMENTS = 12;    // pontos por faixa ao longo do arco
-static const F32 FS_RAINBOW_R_OUTER  = 3.5f;  // raio da faixa de fora (vermelho), em metros
-static const F32 FS_RAINBOW_SPACING  = 0.22f; // distancia entre faixas
-static const F32 FS_RAINBOW_ZLIFT    = 0.5f;  // levanta o arco do chao
-static const F32 FS_RAINBOW_DURATION = 1.6f;  // vida de cada particula (gera sobreposicao/rastro suave)
-static const F32 FS_RAINBOW_TICK     = 0.8f;  // intervalo de recriacao/reenvio (menor = segue mais liso, + rede)
-static const F32 FS_RAINBOW_PI       = 3.14159265f;
+// Parametros ajustaveis. Arco maior = mais pontos = mais mensagens e particulas.
+static const F32 FS_RAINBOW_INNER_WIDTH    = 3.6f;  // faixa de dentro: meia largura (m)
+static const F32 FS_RAINBOW_INNER_HEIGHT   = 2.4f;  // faixa de dentro: altura (m)
+static const F32 FS_RAINBOW_WIDTH_STEP     = 1.7f;  // distancia entre faixas nas laterais (m)
+static const F32 FS_RAINBOW_HEIGHT_STEP    = 1.05f; // distancia entre faixas no topo (m)
+static const F32 FS_RAINBOW_FORWARD        = 6.f;   // distancia a frente do avatar (m)
+static const F32 FS_RAINBOW_MOVE_DIST      = 1.5f;  // andou isto: refaz o arco (m)
+static const F32 FS_RAINBOW_MOVE_COS       = 0.9f;  // virou mais que ~25 graus: refaz o arco
+static const F32 FS_RAINBOW_TICK           = 0.25f; // intervalo do timer (s)
+static const S32 FS_RAINBOW_REFRESH_TICKS  = 6;     // cada ponto e renovado a cada 6 ticks (1,5 s)
+static const F64 FS_RAINBOW_MIN_REBUILD    = 1.25;  // intervalo minimo entre dois arcos novos (s)
+static const F32 FS_RAINBOW_LIFE_NEW       = 2.4f;  // vida de um ponto novo; curta = rastro curto (s)
+static const F64 FS_RAINBOW_REFRESH_DELAY  = 0.6;   // so renova depois disto: andando, refaz antes (s)
+static const F32 FS_RAINBOW_LIFE_KEEP      = 3.2f;  // vida de um ponto renovado (s)
 
 class FSRainbow final : public LLEventTimer
 {
 public:
-    static FSRainbow& instance()
+    static void create()
     {
-        // Blindagem igual ao FSLookAtStar: ponteiro no heap, nao static local (LLEventTimer::
-        // updateClass() da "delete" no timer se tick() retornar true; aqui sempre retorna false,
-        // mas alocar uma vez no heap elimina qualquer risco de delete sobre um static local).
+        // Ponteiro no heap: LLEventTimer pode dar delete no timer, entao nao usar static local.
         static FSRainbow* sInstance = new FSRainbow();
-        return *sInstance;
+        (void)sInstance;
     }
 
     bool tick() override
     {
-        if (!gSavedPerAccountSettings.getBOOL("FunRainbow") || gAgentAvatarp.isNull())
+        if (!gSavedPerAccountSettings.getBOOL("FunRainbow") || !isAgentAvatarValid())
         {
-            // Desligando: mata as particulas locais na hora; as copias nos outros expiram
-            // sozinhas em ~FS_RAINBOW_DURATION ao parar de reenviar (nao precisa mandar nada).
-            if (!mPuffs.empty())
-            {
-                killPuffs();
-            }
-            return false; // mantem o timer vivo, ocioso
+            turnOff();
+            return false; // timer continua vivo, ocioso
         }
+        mTurningOff = false;
 
-        // Recria o arco na posicao ATUAL do avatar a cada tick, para ele te SEGUIR (na sua tela e
-        // nos outros: cada envio e um efeito novo, com posicao nova -- particulas ja criadas nao se
-        // movem). A geracao anterior nao e morta aqui: some sozinha em ~FS_RAINBOW_DURATION, o que
-        // da uma sobreposicao suave (sem piscar) e um leve rastro ao andar. Soltamos so as
-        // referencias da geracao anterior; o HUDManager ainda as segura ate expirarem.
-        mPuffs.clear();
-
-        const LLVector3 base = gAgentAvatarp->getRenderPosition();
-        for (S32 b = 0; b < FS_RAINBOW_BANDS; ++b)
+        LLVector3 ahead = gAgent.getAtAxis();
+        ahead.mV[VZ] = 0.f;
+        if (ahead.normalize() < 0.01f)
         {
-            F32       radius = FS_RAINBOW_R_OUTER - (F32)b * FS_RAINBOW_SPACING;   // vermelho por fora
-            F32       hue    = (F32)b * (0.78f / (F32)(FS_RAINBOW_BANDS - 1));     // 0=vermelho .. ~violeta
-            LLColor3  cc     = fs_hueToRGB(hue);
-            LLColor4U cu((U8)(cc.mV[VRED] * 255.f), (U8)(cc.mV[VGREEN] * 255.f), (U8)(cc.mV[VBLUE] * 255.f), 255);
+            ahead = mAhead;
+        }
+        const LLVector3d pos = gAgent.getPositionGlobal();
+        const F64        now = LLFrameTimer::getElapsedSeconds();
 
-            for (S32 s = 0; s < FS_RAINBOW_SEGMENTS; ++s)
-            {
-                F32        theta = FS_RAINBOW_PI * (F32)s / (F32)(FS_RAINBOW_SEGMENTS - 1); // 0..PI (semicirculo)
-                LLVector3  off(cosf(theta) * radius, 0.f, FS_RAINBOW_ZLIFT + sinf(theta) * radius);
-                LLVector3d posGlobal = gAgent.getPosGlobalFromAgent(base + off);
-
-                LLHUDEffectSpiral* e = (LLHUDEffectSpiral*)
-                    LLHUDManager::getInstance()->createViewerEffect(LLHUDObject::LL_HUD_EFFECT_SPHERE);
-                if (e)
-                {
-                    e->setColor(cu);
-                    e->setDuration(FS_RAINBOW_DURATION);
-                    e->setPositionGlobal(posGlobal);
-                    e->setNeedsSendToSim(true);
-                    e->triggerLocal(); // para voce tambem ver o arco (os outros recebem e disparam sozinhos)
-                    mPuffs.push_back(e);
-                }
-            }
+        const bool moved = dist_vec(pos, mCenter) > FS_RAINBOW_MOVE_DIST || ahead * mAhead < FS_RAINBOW_MOVE_COS;
+        if (mPoints.empty() || (moved && now - mBuiltAt >= FS_RAINBOW_MIN_REBUILD))
+        {
+            mCenter  = pos;
+            mAhead   = ahead;
+            mBuiltAt = now;
+            build();
+        }
+        else if (!moved && now - mBuiltAt >= FS_RAINBOW_REFRESH_DELAY)
+        {
+            refresh();
         }
         return false;
     }
@@ -947,31 +919,147 @@ public:
 private:
     FSRainbow() : LLEventTimer(FS_RAINBOW_TICK) {}
 
-    void killPuffs()
+    void build()
     {
-        for (S32 i = 0; i < (S32)mPuffs.size(); ++i)
+        clearPoints();
+        mPhase = 0;
+
+        static const LLColor4U colors[] = { LLColor4U(150, 0, 255, 255), LLColor4U(0, 110, 255, 255),
+                                            LLColor4U(0, 255, 0, 255),   LLColor4U(255, 255, 0, 255),
+                                            LLColor4U(255, 128, 0, 255), LLColor4U(255, 0, 0, 255) };
+        const S32 count = (S32)(sizeof(colors) / sizeof(colors[0]));
+        for (S32 band = 0; band < count; ++band) // violeta por dentro, vermelho por fora
         {
-            if (mPuffs[i].notNull() && !mPuffs[i]->isDead())
-            {
-                mPuffs[i]->markDead();
-            }
+            addBand(FS_RAINBOW_INNER_WIDTH + FS_RAINBOW_WIDTH_STEP * band,
+                    FS_RAINBOW_INNER_HEIGHT + FS_RAINBOW_HEIGHT_STEP * band, colors[band]);
         }
-        mPuffs.clear();
     }
 
-    std::vector<LLPointer<LLHUDEffectSpiral> > mPuffs;
+    // Uma faixa em meia elipse. O espaco entre os pontos acompanha o formato da mancha (~2 m de
+    // largura por ~1 m de altura), para nao deixar vaos nas laterais nem amontoar no topo.
+    void addBand(F32 half_width, F32 height, const LLColor4U& color)
+    {
+        const S32 STEPS = 128;
+        F32 lengths[STEPS + 1];
+        lengths[0] = 0.f;
+        for (S32 i = 1; i <= STEPS; ++i)
+        {
+            const F32 a  = F_PI * (F32)(i - 1) / (F32)STEPS;
+            const F32 b  = F_PI * (F32)i / (F32)STEPS;
+            const F32 dx = (cosf(b) - cosf(a)) * half_width / 2.1f;
+            const F32 dz = (sinf(b) - sinf(a)) * height / 1.15f;
+            lengths[i] = lengths[i - 1] + sqrtf(dx * dx + dz * dz);
+        }
+
+        const S32 segments = llmax(1, (S32)ceilf(lengths[STEPS]));
+        S32 step = 0;
+        for (S32 i = 0; i <= segments; ++i)
+        {
+            const F32 wanted = lengths[STEPS] * (F32)i / (F32)segments;
+            while (step < STEPS && lengths[step] < wanted)
+            {
+                ++step;
+            }
+            const F32 angle = F_PI * (F32)step / (F32)STEPS;
+            addPoint(cosf(angle) * half_width, sinf(angle) * height, color);
+        }
+    }
+
+    void addPoint(F32 across, F32 up, const LLColor4U& color)
+    {
+        // Os tipos SPHERE sao sempre criados como LLHUDEffectSpiral (ver LLHUDObject::addHUDEffect).
+        LLHUDEffectSpiral* effect = static_cast<LLHUDEffectSpiral*>(
+            LLHUDManager::getInstance()->createViewerEffect(LLHUDObject::LL_HUD_EFFECT_SPHERE));
+        if (!effect)
+        {
+            return;
+        }
+        LLVector3d point = mCenter;
+        point.mdV[VX] += mAhead.mV[VX] * FS_RAINBOW_FORWARD - mAhead.mV[VY] * across;
+        point.mdV[VY] += mAhead.mV[VY] * FS_RAINBOW_FORWARD + mAhead.mV[VX] * across;
+        point.mdV[VZ] += up - 0.5; // a posicao do avatar e a pelve; a mancha desce mais 0,5 m
+        effect->setPositionGlobal(point);
+        effect->setColor(color);
+        send(effect, FS_RAINBOW_LIFE_NEW);
+        mPoints.push_back(effect);
+    }
+
+    static void send(LLHUDEffectSpiral* effect, F32 life)
+    {
+        effect->setDuration(life);
+        effect->setNeedsSendToSim(true);
+        effect->triggerLocal(); // desenha/renova na sua tela
+    }
+
+    // Renova 1/6 dos pontos por tick, para nao mandar todas as mensagens no mesmo quadro.
+    void refresh()
+    {
+        for (S32 i = mPhase; i < (S32)mPoints.size(); i += FS_RAINBOW_REFRESH_TICKS)
+        {
+            if (mPoints[i]->isDead())
+            {
+                clearPoints(); // expirou (ex.: viewer congelado): refaz tudo no proximo tick
+                return;
+            }
+            send(mPoints[i], FS_RAINBOW_LIFE_KEEP);
+        }
+        mPhase = (mPhase + 1) % FS_RAINBOW_REFRESH_TICKS;
+    }
+
+    // Primeiro manda duracao 0 (apaga tambem na tela dos outros); no tick seguinte descarta.
+    void turnOff()
+    {
+        if (mPoints.empty())
+        {
+            return;
+        }
+        if (mTurningOff)
+        {
+            clearPoints();
+            mTurningOff = false;
+            return;
+        }
+        for (LLPointer<LLHUDEffectSpiral>& point : mPoints)
+        {
+            if (!point->isDead())
+            {
+                point->setDuration(0.f);
+                point->setNeedsSendToSim(true);
+            }
+        }
+        mTurningOff = true;
+    }
+
+    void clearPoints()
+    {
+        for (LLPointer<LLHUDEffectSpiral>& point : mPoints)
+        {
+            if (!point->isDead())
+            {
+                point->markDead();
+            }
+        }
+        mPoints.clear();
+    }
+
+    std::vector<LLPointer<LLHUDEffectSpiral> > mPoints;
+    LLVector3d mCenter;
+    LLVector3  mAhead{ 1.f, 0.f, 0.f };
+    F64        mBuiltAt{ 0.0 };
+    S32        mPhase{ 0 };
+    bool       mTurningOff{ false };
 };
 
-// Modificado. Inicia o timer do Fun Rainbow (chamado uma vez no login).
+// Modificado. Inicia o timer do Fun Rainbow (chamado uma vez em LLAgent::init()).
 void fsStartRainbow()
 {
-    FSRainbow::instance();
+    FSRainbow::create();
 }
 // Fim da modificação. (Fun Rainbow) -----------------------------------------------------------
 
 // Modificado. (Fun LookAt) O metodo renderStar() (a estrela de raios desenhada SO na tela do
 // proprio jogador) foi removido: agora so mostramos o que os outros veem (os crosshairs
-// transmitidos). O helper fs_hueToRGB acima continua, pois o Fun Rainbow usa.
+// transmitidos).
 
 void LLHUDEffectLookAt::render()
 {
