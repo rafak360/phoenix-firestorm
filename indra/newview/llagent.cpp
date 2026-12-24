@@ -2144,6 +2144,14 @@ bool LLAgent::getRejectAllGroupInvites() const
 // </FS:PP> Option to block/reject all group invites
 
 // Modificado. (Raios usados pelo Bot Navigation e pelo Stalk) ----------------------------------
+// Raio = linha invisivel entre dois pontos que responde "tem algo solido no meio?". E como o avatar
+// "enxerga" paredes e chao; nao aparece na tela nem e enviado a ninguem.
+// O raio do mouse (LLPipeline::lineSegmentIntersectInWorld) so acerta o que a camera esta desenhando: o
+// que esta atras dela nao existe para ele. Estes consultam a arvore de objetos da regiao, entao enxergam
+// tudo o que esta carregado (sempre pelo menos 32 m em volta da camera: setting SceneLoadMinRadius).
+#include "llspatialpartition.h"
+#include "llvovolume.h"
+
 static F32 fsDistance2D(const LLVector3d& a, const LLVector3d& b)
 {
     const F64 dx = a.mdV[VX] - b.mdV[VX];
@@ -2151,69 +2159,160 @@ static F32 fsDistance2D(const LLVector3d& a, const LLVector3d& b)
     return (F32)sqrt(dx * dx + dy * dy);
 }
 
-// Primeiro objeto solido entre dois pontos. Ignora o proprio avatar, seus anexos e phantom;
-// com ignore_avatars, ignora tambem os outros avatares e os anexos deles.
-static LLViewerObject* fsCastRay(const LLVector3d& from, const LLVector3d& to, LLVector3d* hit_pos, bool ignore_avatars = false)
+struct FSRay // em coordenadas do agente
 {
-    LLVector3       start = gAgent.getPosAgentFromGlobal(from);
-    const LLVector3 end   = gAgent.getPosAgentFromGlobal(to);
-    LLVector3       dir   = end - start;
-    dir.normalize();
+    LLVector4a mStart;
+    LLVector4a mEnd;              // encurta a cada acerto: no fim e o ponto mais proximo
+    bool       mNearest{ false }; // false = basta saber se bateu em algo, para no primeiro acerto
+    bool       mHit{ false };
 
-    for (S32 i = 0; i < 16; ++i)
+    bool done() const { return mHit && !mNearest; }
+};
+
+// O avatar atravessa este objeto? Anexo, phantom, flexi ou prim sem fisica ("None"). O tipo de fisica vem
+// do servidor na primeira vez que se pergunta; ate chegar, o objeto conta como solido.
+static bool fsIsPassable(LLViewerObject* obj)
+{
+    if (obj->isAttachment() || obj->flagPhantom() || obj->getRootEdit()->flagPhantom() || obj->isFlexible())
     {
-        LLVector4a ray_start, ray_end, hit;
-        ray_start.load3(start.mV);
-        ray_end.load3(end.mV);
-        S32 face = -1;
-        LLViewerObject* obj = gPipeline.lineSegmentIntersectInWorld(ray_start, ray_end,
-            true /*transparente*/, false /*rigged*/, true /*nao selecionavel*/, false /*probes*/,
-            &face, NULL, NULL, &hit);
-        if (!obj)
+        return true;
+    }
+    return obj->getPCode() == LL_PCODE_VOLUME && obj->getRegion() == gAgent.getRegion()
+           && obj->getPhysicsShapeType() == LLViewerObject::PHYSICS_SHAPE_NONE;
+}
+
+// O raio acerta a forma deste objeto? Se acertar, encurta o raio ate ali.
+static void fsHitObject(LLViewerObject* obj, FSRay& ray)
+{
+    LLVector4a hit;
+    if (obj->getPCode() == LL_PCODE_VOLUME)
+    {
+        // Direto na forma: LLVOVolume::lineSegmentIntersect pula os objetos com "click through".
+        LLVOVolume* prim  = (LLVOVolume*)obj;
+        LLVolume*   shape = prim->getVolume();
+        LLVector4a  start, end;
+        start.load3(prim->agentPositionToVolume(LLVector3(ray.mStart.getF32ptr())).mV);
+        end.load3(prim->agentPositionToVolume(LLVector3(ray.mEnd.getF32ptr())).mV);
+        if (shape && shape->lineSegmentIntersect(start, end, -1, &hit) >= 0)
         {
-            return NULL;
-        }
-        const LLVector3 pos(hit.getF32ptr());
-        const bool is_self = obj == (LLViewerObject*)gAgentAvatarp.get()
-                             || (obj->isAttachment() && obj->getAvatar() == (LLVOAvatar*)gAgentAvatarp.get());
-        const bool is_other = ignore_avatars && (obj->isAvatar() || obj->isAttachment());
-        if (!is_self && !is_other && !obj->flagPhantom())
-        {
-            if (hit_pos)
-            {
-                *hit_pos = gAgent.getPosGlobalFromAgent(pos);
-            }
-            return obj;
-        }
-        start = pos + dir * 0.05f; // atravessa o que foi ignorado e continua
-        if ((end - start) * dir <= 0.f)
-        {
-            return NULL;
+            ray.mEnd.load3(prim->volumePositionToAgent(LLVector3(hit.getF32ptr())).mV);
+            ray.mHit = true;
         }
     }
-    return NULL;
+    else if (obj->lineSegmentIntersect(ray.mStart, ray.mEnd, -1, true, false, true, NULL, &hit)) // arvore Linden
+    {
+        ray.mEnd = hit;
+        ray.mHit = true;
+    }
+}
+
+// Procura num galho da arvore de objetos. 'start' e 'end' sao o raio nas coordenadas da arvore: um objeto
+// em movimento tem uma arvore so dele, que anda junto.
+static void fsCastInto(const OctreeNode* node, const LLVector4a& start, const LLVector4a& end, FSRay& ray)
+{
+    const LLVector4a* bounds = ((LLSpatialGroup*)node->getListener(0))->getBounds();
+    if (!LLLineSegmentBoxIntersect(start, end, bounds[0], bounds[1]))
+    {
+        return;
+    }
+    for (OctreeNode::const_element_iter it = node->getDataBegin(); it != node->getDataEnd() && !ray.done(); ++it)
+    {
+        LLDrawable* drawable = (LLDrawable*)(*it)->getDrawable();
+        if (!drawable || drawable->isDead())
+        {
+            continue;
+        }
+        const LLVector4a* extents = drawable->getSpatialExtents(); // caixa do objeto: canto menor e maior
+        LLVector4a center, size;
+        center.setAdd(extents[1], extents[0]);
+        center.mul(0.5f);
+        size.setSub(extents[1], extents[0]);
+        size.mul(0.5f);
+        if (!LLLineSegmentBoxIntersect(start, end, center, size))
+        {
+            continue;
+        }
+        if (drawable->isSpatialBridge())
+        {
+            LLSpatialBridge* bridge = drawable->asPartition()->asBridge();
+            LLMatrix4        inverse(bridge->mDrawable->getRenderMatrix());
+            inverse.invert();
+            LLMatrix4a to_local;
+            to_local.loadu(inverse);
+            LLVector4a local_start, local_end;
+            to_local.affineTransform(ray.mStart, local_start);
+            to_local.affineTransform(ray.mEnd, local_end);
+            fsCastInto(bridge->mOctree, local_start, local_end, ray);
+        }
+        else
+        {
+            LLViewerObject* obj = drawable->getVObj();
+            if (obj && !fsIsPassable(obj))
+            {
+                fsHitObject(obj, ray);
+            }
+        }
+    }
+    for (U32 i = 0; i < node->getChildCount() && !ray.done(); ++i)
+    {
+        fsCastInto(node->getChild(i), start, end, ray);
+    }
+}
+
+// Ha algo solido entre dois pontos? Com 'hit_pos', devolve tambem o ponto mais proximo.
+// Nao conta o terreno (ver fsFindGround) nem os avatares.
+static bool fsCastRay(const LLVector3d& from, const LLVector3d& to, LLVector3d* hit_pos = NULL)
+{
+    static const U32 LAYERS[] = { LLViewerRegion::PARTITION_VOLUME, LLViewerRegion::PARTITION_BRIDGE, // parados e em movimento
+                                  LLViewerRegion::PARTITION_TREE };
+    FSRay ray;
+    ray.mStart.load3(gAgent.getPosAgentFromGlobal(from).mV);
+    ray.mEnd.load3(gAgent.getPosAgentFromGlobal(to).mV);
+    ray.mNearest = hit_pos != NULL;
+    for (LLViewerRegion* region : LLWorld::getInstance()->getRegionList())
+    {
+        for (U32 layer : LAYERS)
+        {
+            LLSpatialPartition* partition = region->getSpatialPartition(layer);
+            if (partition && !ray.done())
+            {
+                fsCastInto(partition->mOctree, ray.mStart, ray.mEnd, ray);
+            }
+        }
+    }
+    if (ray.mHit && hit_pos)
+    {
+        *hit_pos = gAgent.getPosGlobalFromAgent(LLVector3(ray.mEnd.getF32ptr()));
+    }
+    return ray.mHit;
 }
 
 // Altura do chao (objeto ou terreno) sob o ponto, perto da altura atual dos pes.
-static bool fsFindGround(const LLVector3d& point, F64 foot_z, F64* ground_z, F32 max_rise, F32 max_drop, bool ignore_avatars = false)
+static bool fsFindGround(const LLVector3d& point, F64 foot_z, F64* ground_z, F32 max_rise, F32 max_drop)
 {
     LLVector3d top(point), bottom(point), hit;
     top.mdV[VZ]    = foot_z + max_rise + 0.4;
     bottom.mdV[VZ] = foot_z - max_drop;
 
-    bool found = false;
-    if (fsCastRay(top, bottom, &hit, ignore_avatars))
+    const F64  land    = LLWorld::getInstance()->resolveLandHeightGlobal(point);
+    const bool on_land = land >= bottom.mdV[VZ];
+    bool       on_prim = fsCastRay(top, bottom, &hit);
+    if (!on_prim && !on_land)
     {
-        *ground_z = hit.mdV[VZ];
-        found     = true;
+        const LLVector3d beside(0.05, 0.04, 0.0); // pode ter caido na fresta entre dois pisos
+        on_prim = fsCastRay(top + beside, bottom + beside, &hit);
     }
-    const F64 land = LLWorld::getInstance()->resolveLandHeightGlobal(point);
-    if (land >= bottom.mdV[VZ] && (!found || land > *ground_z))
+    if (!on_prim && !on_land)
     {
-        *ground_z = land;
-        found     = true;
+        return false;
     }
-    return found && *ground_z - foot_z <= max_rise;
+    const F64 ground = !on_prim ? land : (on_land ? llmax(land, hit.mdV[VZ]) : hit.mdV[VZ]);
+    if (ground - foot_z > max_rise)
+    {
+        return false; // alto demais para subir
+    }
+    *ground_z = ground;
+    return true;
 }
 
 bool fsIsFollowing(); // Modificado. (Stalk; definido mais abaixo)
@@ -2227,7 +2326,7 @@ bool fsIsFollowing(); // Modificado. (Stalk; definido mais abaixo)
 // - Exploracao: lembra por onde passou e onde bateu; prefere lugares novos e curvas suaves.
 // - Ritmo: emenda trechos sem parar; nas pausas olha em volta ou para quem estiver perto.
 // - Se voce andar com o avatar, ele espera voce terminar antes de continuar.
-// Limites: os raios veem a forma visual (nao a fisica) e so o que o viewer ja carregou.
+// Limites: os raios veem a forma visual (que pode diferir da fisica) e so o que o viewer ja carregou.
 // Liga/desliga pela setting "BotNavigation" (menu Cheats).
 #include "lleventtimer.h"
 #include "llframetimer.h"
@@ -2613,7 +2712,8 @@ private:
     }
 
     // Quantos metros da para andar nesse rumo. 'end' recebe o ultimo ponto bom (Z = pes).
-    static F32 scanPath(const LLVector3d& feet, F32 heading, F32 wanted, bool check_walls, LLVector3d* end)
+    static F32 scanPath(const LLVector3d& feet, F32 heading, F32 wanted, bool check_walls,
+                        const std::vector<LLVector3d>& people, LLVector3d* end)
     {
         LLViewerRegion*  region = gAgent.getRegion();
         const LLVector3d origin = region->getOriginGlobal();
@@ -2650,12 +2750,18 @@ private:
             }
             next.mdV[VZ] = ground;
 
+            const bool someone = std::any_of(people.begin(), people.end(), [&next](const LLVector3d& person)
+                { return fsDistance2D(next, person) < 0.7f && fabs(next.mdV[VZ] + 1.0 - person.mdV[VZ]) < 2.0; });
+            if (someone)
+            {
+                break;
+            }
             if (check_walls)
             {
                 const LLVector3d knee(0.0, 0.0, 0.6), chest(0.0, 0.0, 1.2);
-                if (fsCastRay(prev + knee, next + knee, NULL)
-                    || fsCastRay(prev + chest + side, next + chest + side, NULL)
-                    || fsCastRay(prev + chest - side, next + chest - side, NULL))
+                if (fsCastRay(prev + knee, next + knee)
+                    || fsCastRay(prev + chest + side, next + chest + side)
+                    || fsCastRay(prev + chest - side, next + chest - side))
                 {
                     break;
                 }
@@ -2708,7 +2814,7 @@ private:
         {
             const Direction& d = directions[i];
             LLVector3d end;
-            const F32 dist = scanPath(feet, d.mHeading, d.mWanted, check_walls, &end);
+            const F32 dist = scanPath(feet, d.mHeading, d.mWanted, check_walls, people, &end);
             if (dist < FS_BOTNAV_SHORT_DIST)
             {
                 continue;
@@ -2730,15 +2836,20 @@ private:
         return found;
     }
 
-    // Outro avatar parado logo a frente?
+    // Outro avatar logo a frente?
     bool avatarAhead() const
     {
-        LLVector3d from = gAgent.getPositionGlobal();
-        LLVector3d dir  = mTarget - from;
-        dir.mdV[VZ] = 0.0;
-        dir.normalize();
-        LLViewerObject* obj = fsCastRay(from, from + dir * 1.5, NULL);
-        return obj && (obj->isAvatar() || obj->isAttachment());
+        const LLVector3d me      = gAgent.getPositionGlobal();
+        const F32        heading = atan2f((F32)(mTarget.mdV[VY] - me.mdV[VY]), (F32)(mTarget.mdV[VX] - me.mdV[VX]));
+        for (const LLVector3d& person : peopleNearby(1.6f))
+        {
+            const F32 angle = atan2f((F32)(person.mdV[VY] - me.mdV[VY]), (F32)(person.mdV[VX] - me.mdV[VX]));
+            if (fabsf(wrapAngle(angle - heading)) < 0.5f)
+            {
+                return true;
+            }
+        }
+        return false;
     }
 
     bool        mEnabled{ false };
@@ -2798,10 +2909,13 @@ static const S32 FS_FOLLOW_MAX_NODES   = 12000; // limite da busca (celulas)
 static const F32 FS_FOLLOW_MAX_RADIUS  = 60.f;  // distancia maxima da busca (m)
 static const F32 FS_FOLLOW_BODY        = 0.3f;  // meia largura do corpo (m)
 static const F32 FS_FOLLOW_CLEARANCE   = 0.45f; // meia largura ao cortar caminho, com folga nas quinas (m)
+static const F32 FS_FOLLOW_NEXT_POINT  = 2.5f;  // a esta distancia de um ponto do caminho, escolhe o proximo (m)
+static const F32 FS_FOLLOW_PERSON      = 1.f;   // distancia que evita das outras pessoas (m)
 static const F32 FS_FOLLOW_MAX_RISE    = 0.5f;  // degrau maximo (m)
 static const F32 FS_FOLLOW_MAX_DROP    = 1.2f;  // descida maxima (m)
-static const F64 FS_FOLLOW_STUCK       = 1.2;   // parado por isto = empacou (s)
-static const F64 FS_FOLLOW_BLOCKED     = 60.0;  // tempo que evita um lugar onde empacou (s)
+static const F32 FS_FOLLOW_AT_POINT    = 0.5f;  // a esta distancia, chegou no ponto do caminho (m)
+static const F32 FS_FOLLOW_STUCK       = 1.8f;  // andando sem sair do lugar por isto = empacou (s)
+static const F64 FS_FOLLOW_BLOCKED     = 12.0;  // tempo que evita um lugar onde empacou; aumenta se repetir (s)
 static const F64 FS_FOLLOW_USER_WAIT   = 2.5;   // espera depois que voce mexe no avatar (s)
 static const F64 FS_FOLLOW_LOST        = 20.0;  // desiste se o alvo sumir por isto (s)
 
@@ -2852,9 +2966,12 @@ public:
         }
         mLastTick = now;
         mLastPos  = pos;
-        mPelvis   = gAgentAvatarp->getPelvisToFoot();
         mFeet     = pos;
-        mFeet.mdV[VZ] -= mPelvis;
+        mFeet.mdV[VZ] -= gAgentAvatarp->getPelvisToFoot();
+        // Pes no chao de verdade: a conta acima erra com hover, salto alto ou pulando. Sem chao nenhum, os
+        // raios nao enxergam este lugar (ainda carregando?).
+        mBlind  = !findGround(&mFeet, 3.f);
+        mHeight = (F32)(pos.mdV[VZ] - mFeet.mdV[VZ]);
 
         if (!updateTarget(now))
         {
@@ -2887,14 +3004,14 @@ public:
         }
         mArrived = false;
 
-        if (mTurning)
-        {
-            turn(now, dt);
-        }
-        else if (mWalking && !mEscaping && isStuck(now))
+        if (isStuck(dt))
         {
             escape(now);
             return false;
+        }
+        if (mTurning)
+        {
+            turn(dt);
         }
         if (mEscaping)
         {
@@ -2909,7 +3026,8 @@ public:
         {
             search(now);
         }
-        if (now >= mNextThink)
+        const bool at_point = mWalking && !mPath.empty() && fsDistance2D(mFeet, mLeg) < FS_FOLLOW_AT_POINT;
+        if (now >= mNextThink || at_point) // chegando num ponto do caminho: ja escolhe o proximo
         {
             mNextThink = now + FS_FOLLOW_THINK;
             think(now);
@@ -2927,7 +3045,7 @@ private:
     };
     struct Spot // onde empacou
     {
-        F64        mTime;
+        F64        mUntil;
         F32        mRadius;
         LLVector3d mPos;
     };
@@ -2951,12 +3069,14 @@ private:
     {
         mLastTick     = now;
         mLastPos      = gAgent.getPositionGlobal();
+        mGoal         = mLastPos; // ate ver o alvo, nao sai do lugar
         mLastSeen     = now;
         mHoldUntil    = 0.0;
         mNextThink    = now;
         mNoTrailUntil = 0.0;
         mStuckCount   = 0;
-        mRelax        = 0;
+        mStillTime    = 0.f;
+        mFailures     = 0;
         mArrived      = false;
         mEscaping     = false;
         mCrumbs.clear();
@@ -2985,12 +3105,13 @@ private:
         mLastSeen = now;
         mGoal     = avatar->getPositionGlobal();
         mGoal.mdV[VZ] -= avatar->getPelvisToFoot();
-        if (avatar->mInAir)
+        const bool on_ground = findGround(&mGoal, FS_FOLLOW_MAX_DROP);
+        if (!on_ground)
         {
-            // Voando: segue pelo chao, embaixo dele.
+            // Voando ou pulando: segue pelo chao, embaixo dele.
             LLVector3d hit;
             F64        ground = LLWorld::getInstance()->resolveLandHeightGlobal(mGoal);
-            if (fsCastRay(mGoal, mGoal - LLVector3d(0.0, 0.0, 60.0), &hit, true))
+            if (fsCastRay(mGoal, mGoal - LLVector3d(0.0, 0.0, 60.0), &hit))
             {
                 ground = llmax(ground, hit.mdV[VZ]);
             }
@@ -3003,7 +3124,7 @@ private:
             mCrumbs.clear(); // teleportou ou voou: o rastro antigo nao leva mais ate ele
             forgetPath();
         }
-        if (moved > 0.7f && !avatar->mInAir && !avatar->isSitting())
+        if (moved > 0.7f && on_ground && !avatar->isSitting())
         {
             Crumb crumb = { now, mGoal };
             mCrumbs.push_back(crumb);
@@ -3030,7 +3151,13 @@ private:
     {
         const LLVector3d eyes(0.0, 0.0, 1.5);
         return fabs(feet.mdV[VZ] - mGoal.mdV[VZ]) < 1.5
-               && (dist < 0.8f || !fsCastRay(feet + eyes, mGoal + eyes, NULL, true));
+               && (dist < 0.8f || !fsCastRay(feet + eyes, mGoal + eyes));
+    }
+
+    // Ajusta a altura dos pes ao chao, se houver chao perto.
+    static bool findGround(LLVector3d* feet, F32 max_drop)
+    {
+        return fsFindGround(*feet, feet->mdV[VZ], &feet->mdV[VZ], FS_FOLLOW_MAX_RISE, max_drop);
     }
 
     // ---- Escolha do caminho ----
@@ -3038,24 +3165,31 @@ private:
     void think(F64 now)
     {
         mSpots.erase(std::remove_if(mSpots.begin(), mSpots.end(),
-            [now](const Spot& spot) { return now - spot.mTime > FS_FOLLOW_BLOCKED; }), mSpots.end());
+            [now](const Spot& spot) { return now > spot.mUntil; }), mSpots.end());
+        findPeople();
 
         // 1. Linha reta. O ultimo metro nao conta: ele pode estar sentado num movel.
-        const F32        dist  = llmax(fsDistance2D(mFeet, mGoal), 1.1f);
-        const F32        check = llmin(dist - 1.f, FS_FOLLOW_LOOK_AHEAD);
-        const LLVector3d end   = mFeet + (mGoal - mFeet) * (F64)(check / dist);
-        F64              end_z = 0.0;
-        if (lineClear(mFeet, end, FS_FOLLOW_CLEARANCE, &end_z)
-            && (check >= FS_FOLLOW_LOOK_AHEAD || fabs(end_z - mGoal.mdV[VZ]) < 1.5)) // e no mesmo andar que ele
+        // Alvo longe: basta o comeco estar livre. Mas ai so sem caminho escolhido, senao, quando o caminho
+        // se afasta do alvo (uma escada la atras), ficaria indo e voltando.
+        const F32  dist = llmax(fsDistance2D(mFeet, mGoal), 1.1f);
+        const bool reach = dist - 1.f <= FS_FOLLOW_LOOK_AHEAD;
+        if (reach || mPath.empty())
         {
-            forgetPath();
-            setStatus("following");
-            walkTo(now, mGoal, FS_FOLLOW_STOP_DIST - 0.3f);
-            return;
+            const F32        check = llmin(dist - 1.f, FS_FOLLOW_LOOK_AHEAD);
+            const LLVector3d end   = mFeet + (mGoal - mFeet) * (F64)(check / dist);
+            F64              end_z = 0.0;
+            if (lineClear(mFeet, end, true, &end_z)
+                && (!reach || fabs(end_z - mGoal.mdV[VZ]) < 1.5)) // e no mesmo andar que ele
+            {
+                forgetPath();
+                setStatus("following");
+                walkTo(mGoal, FS_FOLLOW_STOP_DIST - 0.3f);
+                return;
+            }
         }
 
         // 2. Continua o caminho que ja tem.
-        if (!mPath.empty() && followPath(now))
+        if (!mPath.empty() && followPath())
         {
             return;
         }
@@ -3073,38 +3207,88 @@ private:
     }
 
     // Vai para o ponto mais distante do caminho que da para alcancar em linha reta.
-    bool followPath(F64 now)
+    bool followPath()
     {
-        while (mPathNext < mPath.size() && fsDistance2D(mFeet, mPath[mPathNext]) < 0.5f)
+        // Em que altura do caminho estou: o ponto mais proximo, sem nunca voltar para tras.
+        const size_t last   = mPath.size() - 1;
+        const size_t window = llmin(mPathHere + 12, last);
+        for (size_t i = mPathHere + 1; i <= window; ++i)
         {
-            ++mPathNext;
+            if (dist_vec(mFeet, mPath[i]) <= dist_vec(mFeet, mPath[mPathHere]))
+            {
+                mPathHere = i;
+            }
         }
-        if (mPathNext >= mPath.size())
+
+        // Ainda longe do ponto escolhido: so confere se a frente continua livre (barato).
+        if (mWalking && mPathNext > mPathHere && mPathNext <= last && fsDistance2D(mLeg, mPath[mPathNext]) < 0.1f)
         {
-            forgetPath();
-            return false;
+            const LLVector3d way    = mPath[mPathNext] - mFeet;
+            const F32        dist   = fsDistance2D(mFeet, mPath[mPathNext]);
+            F64              unused = 0.0;
+            if (dist > FS_FOLLOW_NEXT_POINT
+                && lineClear(mFeet, mFeet + way * (F64)(FS_FOLLOW_NEXT_POINT / dist), false, &unused))
+            {
+                walkTo(mPath[mPathNext], 0.3f);
+                return true;
+            }
         }
+
         // Do mais perto para o mais longe, ate o primeiro que nao der.
         static const size_t AHEAD[] = { 0, 1, 2, 3, 5, 8, 13, 20 };
-        const size_t        first   = mPathNext;
-        bool                clear   = fsDistance2D(mFeet, mPath[first]) < 1.2f; // vizinho: ja foi verificado
+        bool found = false;
         for (size_t ahead : AHEAD)
         {
-            const size_t i = first + ahead;
-            if (i >= mPath.size() || !lineClear(mFeet, mPath[i], ahead > 2 ? FS_FOLLOW_CLEARANCE : FS_FOLLOW_BODY))
+            const size_t i = mPathHere + ahead;
+            if (i > last)
+            {
+                break;
+            }
+            if (atPoint(i))
+            {
+                continue; // ja estou nele
+            }
+            if (!lineClear(mFeet, mPath[i], ahead > 2))
             {
                 break;
             }
             mPathNext = i;
-            clear     = true;
+            found     = true;
         }
-        if (clear)
+        if (!found)
         {
-            walkTo(now, mPath[mPathNext], 0.3f);
-            return true;
+            // Saiu um pouco da linha (curva aberta, raspou na parede): serve o ponto seguinte, que a busca ja checou.
+            mPathNext = mPathHere;
+            while (mPathNext < last && atPoint(mPathNext))
+            {
+                ++mPathNext;
+            }
+            if (atPoint(mPathNext) || fsDistance2D(mFeet, mPath[mPathNext]) > 1.2f)
+            {
+                forgetPath(); // chegou ao fim, ou se afastou demais do caminho
+                return false;
+            }
         }
-        forgetPath(); // saiu do caminho
-        return false;
+        walkTo(mPath[mPathNext], 0.3f);
+        return true;
+    }
+
+    bool atPoint(size_t index) const { return fsDistance2D(mFeet, mPath[index]) < FS_FOLLOW_AT_POINT; }
+
+    // As outras pessoas por perto (posicao dos pes, mais ou menos).
+    void findPeople()
+    {
+        mPeople.clear();
+        std::vector<LLVector3d> everyone;
+        LLWorld::getInstance()->getAvatars(NULL, &everyone, mFeet, 30.f);
+        for (LLVector3d person : everyone)
+        {
+            person.mdV[VZ] -= mHeight;
+            if (fsDistance2D(person, mFeet) > 0.3f && fsDistance2D(person, mGoal) > 0.3f) // nem eu, nem o alvo
+            {
+                mPeople.push_back(person);
+            }
+        }
     }
 
     // Entra no rastro do alvo pelo ponto mais recente que da para alcancar em linha reta.
@@ -3118,7 +3302,7 @@ private:
                 continue;
             }
             ++tries;
-            if (lineClear(mFeet, mCrumbs[i].mPos, FS_FOLLOW_BODY))
+            if (lineClear(mFeet, mCrumbs[i].mPos, false))
             {
                 forgetPath();
                 for (size_t j = (size_t)i; j < mCrumbs.size(); ++j)
@@ -3126,7 +3310,7 @@ private:
                     mPath.push_back(mCrumbs[j].mPos);
                 }
                 mPathComplete = true;
-                return followPath(now);
+                return followPath();
             }
         }
         return false;
@@ -3135,6 +3319,7 @@ private:
     void forgetPath()
     {
         mPath.clear();
+        mPathHere     = 0;
         mPathNext     = 0;
         mPathComplete = false;
         mSearching    = false;
@@ -3143,57 +3328,64 @@ private:
 
     // ---- O que da para atravessar ----
 
-    // Um passo curto. Ajusta a altura de 'to' ao chao. mRelax afrouxa a checagem quando os raios
-    // acusam bloqueio em toda volta (ex.: dentro de uma esfera decorativa): 1 = ignora paredes, 2 = e chao.
+    // O passo entra neste circulo? Estando dentro, sair pode.
+    static bool entersCircle(const LLVector3d& from, const LLVector3d& to, const LLVector3d& center, F32 radius)
+    {
+        const F32 dist = fsDistance2D(to, center);
+        return dist < radius && dist < fsDistance2D(from, center) && fabs(from.mdV[VZ] - center.mdV[VZ]) < 2.0;
+    }
+
+    bool meetsSomeone(const LLVector3d& from, const LLVector3d& to) const
+    {
+        return std::any_of(mPeople.begin(), mPeople.end(), [&](const LLVector3d& person)
+                           { return entersCircle(from, to, person, FS_FOLLOW_PERSON); });
+    }
+
+    // Um passo curto. Ajusta a altura de 'to' ao chao.
     bool canStep(const LLVector3d& from, LLVector3d* to, F32 half_width) const
     {
+        for (const Spot& spot : mSpots)
+        {
+            if (entersCircle(from, *to, spot.mPos, spot.mRadius))
+            {
+                return false; // ali ja empacou
+            }
+        }
+        if (mBlind)
+        {
+            to->mdV[VZ] = from.mdV[VZ];
+            return true; // sem como checar: vai em frente e aprende batendo
+        }
+
         LLVector3d dir = *to - from;
         dir.mdV[VZ]    = 0.0;
         dir.normalize();
         const LLVector3d side(-dir.mdV[VY] * half_width, dir.mdV[VX] * half_width, 0.0);
-
-        for (const Spot& spot : mSpots)
+        F64 ground = 0.0, unused = 0.0;
+        if (!findStep(from, *to, &ground)
+            || !fsFindGround(*to + side, ground, &unused, FS_FOLLOW_MAX_RISE, FS_FOLLOW_MAX_DROP)
+            || !fsFindGround(*to - side, ground, &unused, FS_FOLLOW_MAX_RISE, FS_FOLLOW_MAX_DROP))
         {
-            const F32 dist = fsDistance2D(*to, spot.mPos);
-            if (dist < spot.mRadius && dist < fsDistance2D(from, spot.mPos)
-                && fabs(from.mdV[VZ] - spot.mPos.mdV[VZ]) < 2.0)
-            {
-                return false; // aqui ja empacou (afastar-se do ponto pode)
-            }
-        }
-
-        F64 ground = from.mdV[VZ];
-        if (mRelax < 2)
-        {
-            F64 unused = 0.0;
-            if (!findStep(from, *to, &ground)
-                || !fsFindGround(*to + side, ground, &unused, FS_FOLLOW_MAX_RISE, FS_FOLLOW_MAX_DROP, true)
-                || !fsFindGround(*to - side, ground, &unused, FS_FOLLOW_MAX_RISE, FS_FOLLOW_MAX_DROP, true))
-            {
-                return false; // buraco, borda ou degrau alto
-            }
+            return false; // buraco, borda ou degrau alto
         }
         to->mdV[VZ] = ground;
 
-        if (mRelax < 1)
-        {
-            // Mesas e balcoes ja caem no teste de degrau alto, acima.
-            const LLVector3d knee(0.0, 0.0, 0.6), chest(0.0, 0.0, 1.1), head(0.0, 0.0, 1.7);
-            if (fsCastRay(from + knee + side, *to + knee + side, NULL, true)
-                || fsCastRay(from + knee - side, *to + knee - side, NULL, true)
-                || fsCastRay(from + chest, *to + chest, NULL, true)
-                || fsCastRay(from + head, *to + head, NULL, true))
-            {
-                return false; // parede ou objeto
-            }
-        }
-        return true;
+        // Paredes e objetos, ate um pouco depois do passo: no ponto final tambem tem que caber o corpo. (Mesas e
+        // balcoes ja caem no teste de degrau alto, acima.) Na altura do joelho os raios fazem um X entre os dois
+        // lados, para um poste fino nao passar entre eles.
+        const LLVector3d front = *to + dir * (F64)FS_FOLLOW_BODY;
+        const LLVector3d knee(0.0, 0.0, 0.6), chest(0.0, 0.0, 1.1), head(0.0, 0.0, 1.7);
+        const LLVector3d left1  = from + knee + side, left2  = front + knee + side;
+        const LLVector3d right1 = from + knee - side, right2 = front + knee - side;
+        return !fsCastRay(left1, left2) && !fsCastRay(right1, right2) && !fsCastRay(left1, right2)
+               && !fsCastRay(right1, left2) && !fsCastRay(from + chest, front + chest)
+               && !fsCastRay(from + head, front + head);
     }
 
     // Chao em 'to'. Numa escada um passo pode subir dois degraus: aceita se o meio do passo confirmar.
     static bool findStep(const LLVector3d& from, const LLVector3d& to, F64* ground)
     {
-        if (!fsFindGround(to, from.mdV[VZ], ground, FS_FOLLOW_MAX_RISE * 2.f, FS_FOLLOW_MAX_DROP, true))
+        if (!fsFindGround(to, from.mdV[VZ], ground, FS_FOLLOW_MAX_RISE * 2.f, FS_FOLLOW_MAX_DROP))
         {
             return false;
         }
@@ -3202,25 +3394,20 @@ private:
             return true;
         }
         F64 middle = 0.0;
-        return fsFindGround((from + to) * 0.5, from.mdV[VZ], &middle, FS_FOLLOW_MAX_RISE, FS_FOLLOW_MAX_DROP, true)
+        return fsFindGround((from + to) * 0.5, from.mdV[VZ], &middle, FS_FOLLOW_MAX_RISE, FS_FOLLOW_MAX_DROP)
                && *ground - middle <= FS_FOLLOW_MAX_RISE;
     }
 
-    // Da para andar em linha reta? Com end_z, devolve a altura do chao no final; sem ele, exige que
-    // seja o mesmo andar de 'to'.
-    bool lineClear(const LLVector3d& from, const LLVector3d& to, F32 half_width, F64* end_z = NULL) const
+    // Da para andar em linha reta? 'roomy' exige folga nas quinas e distancia das pessoas. Com end_z, devolve
+    // a altura do chao no final; sem ele, exige que seja o mesmo andar de 'to'.
+    bool lineClear(const LLVector3d& from, const LLVector3d& to, bool roomy, F64* end_z = NULL) const
     {
-        const LLVector3d chest(0.0, 0.0, 1.1);
-        if (mRelax < 1 && fabs(from.mdV[VZ] - to.mdV[VZ]) < 0.5 && fsCastRay(from + chest, to + chest, NULL, true))
-        {
-            return false; // um raio so ja descarta a maioria das paredes
-        }
         const S32 steps = llmax(1, (S32)ceil(fsDistance2D(from, to) / FS_FOLLOW_CELL));
         LLVector3d prev = from;
         for (S32 i = 1; i <= steps; ++i)
         {
             LLVector3d next = from + (to - from) * ((F64)i / (F64)steps);
-            if (!canStep(prev, &next, half_width))
+            if ((roomy && meetsSomeone(prev, next)) || !canStep(prev, &next, roomy ? FS_FOLLOW_CLEARANCE : FS_FOLLOW_BODY))
             {
                 return false;
             }
@@ -3243,17 +3430,6 @@ private:
         mNodes.clear();
         mCells.clear();
         mOpen = std::priority_queue<Candidate>();
-
-        mPeople.clear();
-        std::vector<LLVector3d> people;
-        LLWorld::getInstance()->getAvatars(NULL, &people, mFeet, 30.f);
-        for (const LLVector3d& person : people)
-        {
-            if (fsDistance2D(person, mFeet) > 0.5f && fsDistance2D(person, mGoal) > 0.5f)
-            {
-                mPeople.push_back(person);
-            }
-        }
 
         Node first = { mFeet, 0.f, -1, 0, 0 };
         mNodes.push_back(first);
@@ -3309,12 +3485,9 @@ private:
                     continue;
                 }
                 F32 cost = node.mCost + FS_FOLLOW_CELL * ((dx && dy) ? 1.414f : 1.f);
-                for (const LLVector3d& person : mPeople)
+                if (meetsSomeone(node.mPos, center))
                 {
-                    if (fsDistance2D(center, person) < 0.8f)
-                    {
-                        cost += 2.f; // prefere nao esbarrar nas pessoas
-                    }
+                    cost += 2.f; // prefere dar a volta nas pessoas
                 }
                 Candidate next = { cost + left(center) * 1.5f, cost, index, x, y };
                 mOpen.push(next);
@@ -3353,6 +3526,7 @@ private:
             {
                 usePath(index);
                 mPathComplete = true;
+                mFailures     = 0;
                 for (const Crumb& crumb : mCrumbs)
                 {
                     if (crumb.mTime > mSearchedAt)
@@ -3374,13 +3548,6 @@ private:
 
     void searchFailed(F64 now)
     {
-        if (mNodes.size() < 12 && mRelax < 2)
-        {
-            ++mRelax; // cercado logo de saida: os raios devem estar enganados
-            mRelaxPos = mFeet;
-            beginSearch(now);
-            return;
-        }
         if (mBestLeft < left(mFeet) - 1.f)
         {
             usePath(mBest); // nao chega nele, mas chega mais perto
@@ -3390,8 +3557,18 @@ private:
         {
             mSearching  = false;
             mFailedGoal = mGoal;
-            mNextSearch = now + 10.0; // antes disso, so se ele sair do lugar
-            setStatus("no way to the avatar, waiting");
+            if (++mFailures < 2)
+            {
+                mNextSearch = now + 1.5; // tenta de novo: o tipo de fisica dos objetos pode ter acabado de chegar
+            }
+            else
+            {
+                mNextSearch = now + 10.0; // antes disso, so se ele sair do lugar
+                if (fsDistance2D(mFeet, mGoal) > 5.f) // mais perto que isso, ja esta do lado dele
+                {
+                    setStatus("no way to the avatar, waiting");
+                }
+            }
         }
     }
 
@@ -3422,17 +3599,12 @@ private:
     }
 
     // Em curva fechada para e vira antes: andando, a curva sairia do caminho verificado.
-    void walkTo(F64 now, const LLVector3d& point, F32 stop_dist)
+    void walkTo(const LLVector3d& point, F32 stop_dist)
     {
         const bool same = mWalking && fsDistance2D(point, mLeg) < 0.3f;
         if (same && (mTurning || gAgent.getAutoPilot()))
         {
             return;
-        }
-        if (!mWalking || mTurning)
-        {
-            mProgressAt  = now; // estava parado
-            mProgressPos = mFeet;
         }
         mLeg      = point;
         mLegStop  = stop_dist;
@@ -3448,12 +3620,10 @@ private:
         }
     }
 
-    void turn(F64 now, F32 dt)
+    void turn(F32 dt)
     {
         const F32 error = headingError(mFeet, mLeg);
         gAgent.yaw(llclamp(error, -7.f * dt, 7.f * dt));
-        mProgressAt  = now;
-        mProgressPos = mFeet;
         if (fabsf(error) < 0.3f)
         {
             mTurning = false;
@@ -3464,7 +3634,7 @@ private:
     void startAutoPilot()
     {
         LLVector3d target = mLeg;
-        target.mdV[VZ] += mPelvis; // o autopilot mede a partir da pelve
+        target.mdV[VZ] += mHeight; // o autopilot mede a partir da pelve
         // Nome vazio de proposito: com nome, o viewer mostra o aviso "Cancelled" a cada interrupcao.
         gAgent.startAutoPilotGlobal(target, std::string(), NULL, NULL, NULL, mLegStop, 0.03f, false);
     }
@@ -3483,15 +3653,13 @@ private:
     void fly(F64 now)
     {
         forgetPath();
-        mProgressAt  = now; // ao pousar, comeca a contar de novo se empacou
-        mProgressPos = mFeet;
         if (now < mNextThink)
         {
             return;
         }
         mNextThink = now + 0.5;
         LLVector3d target = mGoal;
-        target.mdV[VZ] += mPelvis;
+        target.mdV[VZ] += gAgentAvatarp->getPelvisToFoot();
         if (dist_vec(gAgent.getPositionGlobal(), target) > FS_FOLLOW_RESUME_DIST)
         {
             mWalking = true;
@@ -3512,32 +3680,35 @@ private:
                 mTrail.pop_front();
             }
         }
-        if (mRelax && fsDistance2D(mFeet, mRelaxPos) > 5.f)
-        {
-            mRelax = 0;
-        }
     }
 
-    bool isStuck(F64 now)
+    // Cronometro que so anda enquanto ele deveria estar andando e so zera quando sai mesmo do lugar. Virar, trocar
+    // de caminho ou escorregar um pouco na parede nao zera: senao ficaria ali, indo para la e para ca.
+    bool isStuck(F32 dt)
     {
-        if (fsDistance2D(mFeet, mProgressPos) > 0.4f)
+        if (fsDistance2D(mFeet, mStillPos) > 0.8f)
         {
-            mProgressPos = mFeet;
-            mProgressAt  = now;
+            mStillPos  = mFeet;
+            mStillTime = 0.f;
         }
-        return now - mProgressAt > FS_FOLLOW_STUCK;
+        else if (mWalking && !mTurning && !mEscaping)
+        {
+            mStillTime += dt;
+        }
+        return mStillTime > FS_FOLLOW_STUCK;
     }
 
     void escape(F64 now)
     {
-        // Empacou de novo por perto: o obstaculo e maior do que parece, evita uma area maior.
+        mStillTime = 0.f;
+        // Empacou de novo por perto: o obstaculo e maior do que parece, evita uma area maior por mais tempo.
         mStuckCount = fsDistance2D(mFeet, mStuckPos) < 4.f ? llmin(mStuckCount + 1, 5) : 1;
         mStuckPos   = mFeet;
 
         LLVector3d ahead = mLeg - mFeet;
         ahead.mdV[VZ]    = 0.0;
         ahead.normalize();
-        Spot spot = { now, 0.4f + 0.25f * (F32)mStuckCount, mFeet + ahead * 0.6 };
+        Spot spot = { now + FS_FOLLOW_BLOCKED * mStuckCount, 0.4f + 0.25f * (F32)mStuckCount, mFeet + ahead * 0.6 };
         mSpots.push_back(spot);
 
         LLVector3d back = mFeet - ahead * 1.2;
@@ -3553,7 +3724,7 @@ private:
         stopLeg();
         forgetPath();
         mNoTrailUntil = now + 15.0; // o rastro passa por aqui: prefere a busca por um tempo
-        walkTo(now, back, 0.3f);
+        walkTo(back, 0.3f);
         mEscaping    = true;
         mEscapeUntil = now + 2.0;
     }
@@ -3581,7 +3752,8 @@ private:
     // Eu
     LLVector3d             mFeet;
     LLVector3d             mLastPos;
-    F32                    mPelvis{ 1.f };
+    F32                    mHeight{ 1.f };    // altura da minha posicao (pelve) acima do chao
+    bool                   mBlind{ false };   // os raios nao enxergam nem o chao onde estou
     F64                    mLastTick{ 0.0 };
     std::deque<LLVector3d> mTrail;
     // Estado
@@ -3596,23 +3768,23 @@ private:
     // Trecho atual
     LLVector3d mLeg;                      // destino (altura dos pes)
     F32        mLegStop{ 0.3f };
-    LLVector3d mProgressPos;
-    F64        mProgressAt{ 0.0 };
+    LLVector3d mStillPos;                 // de onde nao sai ha mStillTime segundos
+    F32        mStillTime{ 0.f };
     // Lugares onde empacou
     std::vector<Spot> mSpots;
     LLVector3d        mStuckPos;
     S32               mStuckCount{ 0 };
     F64               mNoTrailUntil{ 0.0 };
-    S32               mRelax{ 0 };
-    LLVector3d        mRelaxPos;
     // Caminho e busca
     std::vector<LLVector3d>        mPath;
-    size_t                         mPathNext{ 0 };
+    size_t                         mPathHere{ 0 };         // ate onde ja andei nele
+    size_t                         mPathNext{ 0 };         // para que ponto estou indo
     bool                           mPathComplete{ false }; // termina no alvo?
     bool                           mSearching{ false };
     F64                            mSearchedAt{ 0.0 };
     F64                            mNextSearch{ 0.0 };
     LLVector3d                     mFailedGoal;            // onde ele estava quando nao achou caminho
+    S32                            mFailures{ 0 };         // buscas seguidas sem achar
     std::vector<Node>              mNodes;
     std::priority_queue<Candidate> mOpen;
     std::vector<LLVector3d>        mPeople;

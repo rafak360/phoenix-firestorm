@@ -3850,7 +3850,6 @@ void LLInventoryCopyAndWearObserver::changed(U32 mask)
 
 // Cria a estrutura de pastas sob #RLV e move cada objeto da pasta "Music Player" (dentro de Objetos)
 // para o seu diretorio, lido da DESCRICAO do objeto no formato "artista/musica/N" (ex.: "queen/show/3").
-// A criacao de pastas no inventario e assincrona (callback), por isso processamos um objeto por vez.
 namespace
 {
     const std::string FS_MUSIC_PLAYER_FOLDER_NAME = "Music Player";
@@ -3858,11 +3857,8 @@ namespace
     // A categoria e a "Music Player" que esta diretamente dentro da pasta de sistema "Objetos"?
     bool fsIsMusicPlayerRlvFolder(const LLViewerInventoryCategory* cat)
     {
-        if (!cat || cat->getName() != FS_MUSIC_PLAYER_FOLDER_NAME)
-        {
-            return false;
-        }
-        return cat->getParentUUID() == gInventory.findCategoryUUIDForType(LLFolderType::FT_OBJECT);
+        return cat && cat->getName() == FS_MUSIC_PLAYER_FOLDER_NAME
+               && cat->getParentUUID() == gInventory.findCategoryUUIDForType(LLFolderType::FT_OBJECT);
     }
 
     // Procura uma subpasta de idParent com exatamente este nome (null se nao existir)
@@ -3884,187 +3880,146 @@ namespace
         return LLUUID::null;
     }
 
-    // Quebra "artista/musica/N" nos componentes do caminho, ignorando vazios e espacos nas pontas
+    // Quebra "artista/musica/N" nos nomes das pastas, ignorando os vazios
     std::deque<std::string> fsSplitRlvPath(const std::string& strDesc)
     {
         std::deque<std::string> path;
-        size_t start = 0;
-        while (start <= strDesc.size())
+        for (std::string strName : LLStringUtil::getTokens(strDesc, "/"))
         {
-            size_t      slash = strDesc.find('/', start);
-            size_t      end   = (slash == std::string::npos) ? strDesc.size() : slash;
-            std::string part  = strDesc.substr(start, end - start);
-            size_t      a     = part.find_first_not_of(" \t");
-            size_t      b     = part.find_last_not_of(" \t");
-            if (a != std::string::npos)
+            // Ajusta como o viewer faz ao gravar (tira espacos das pontas e "|", corta em 63 letras). Sem isso a
+            // pasta nao seria achada depois, e cada objeto criaria outra igual.
+            LLInventoryObject::correctInventoryName(strName);
+            if (!strName.empty())
             {
-                path.push_back(part.substr(a, b - a + 1));
+                path.push_back(strName);
             }
-            if (slash == std::string::npos)
-            {
-                break;
-            }
-            start = slash + 1;
         }
         return path;
     }
 
-    // Faz o trabalho em si: para cada objeto da "Music Player", cria a cadeia de pastas sob #RLV
-    // (conforme a descricao) e move o objeto para a pasta final. Auto-gerenciada no heap: "delete this"
-    // ao terminar, pois a criacao de pastas e assincrona.
+    // Move os objetos, um de cada vez: desce pelas pastas que ja existem e cria as que faltam. Criar uma pasta
+    // depende do servidor, entao o trabalho para ali e continua quando ele responde. Por isso vive no heap e
+    // se apaga sozinho no fim.
     class FSMusicPlayerRlvImporter
     {
     public:
         static void start(const LLUUID& idSourceFolder)
         {
-            (new FSMusicPlayerRlvImporter(idSourceFolder))->begin();
+            if (sRunning) // dois ao mesmo tempo criariam pastas repetidas
+            {
+                notify("Music Player: ainda estou movendo os objetos, aguarde.");
+                return;
+            }
+
+            LLInventoryModel::cat_array_t*  pCats  = NULL;
+            LLInventoryModel::item_array_t* pItems = NULL;
+            gInventory.getDirectDescendentsOf(idSourceFolder, pCats, pItems);
+            if (!pItems || pItems->empty())
+            {
+                notify("Music Player: a pasta esta vazia (nada para mover).");
+                return;
+            }
+
+            FSMusicPlayerRlvImporter* pImporter = new FSMusicPlayerRlvImporter();
+            const LLUUID idRlvRoot = RlvInventory::instance().getSharedRootID();
+            for (const LLPointer<LLViewerInventoryItem>& pItem : *pItems)
+            {
+                if (!pItem)
+                {
+                    continue;
+                }
+                Job job = { pItem->getUUID(), idRlvRoot, fsSplitRlvPath(pItem->getActualDescription()) };
+                if (job.mPath.empty())
+                {
+                    ++pImporter->mSkipped;
+                    continue;
+                }
+                if (idRlvRoot.isNull()) // ainda nao existe: e criada como as outras pastas
+                {
+                    job.mFolder = gInventory.getRootFolderID();
+                    job.mPath.push_front("#RLV");
+                }
+                pImporter->mJobs.push_back(job);
+            }
+            sRunning = true;
+            pImporter->process();
         }
 
     private:
-        FSMusicPlayerRlvImporter(const LLUUID& idSource)
-        :   mSource(idSource), mMoved(0), mSkipped(0)
+        struct Job // um objeto a mover
         {
-        }
+            LLUUID                  mItem;
+            LLUUID                  mFolder; // a pasta onde ja chegou
+            std::deque<std::string> mPath;   // as que faltam descer
+        };
 
-        void notify(const std::string& strMsg) const
+        static void notify(const std::string& strMsg)
         {
             LLNotificationsUtil::add("SystemMessageTip", LLSD().with("MESSAGE", strMsg));
         }
 
-        void begin()
+        // Anda ate acabar, ou ate precisar esperar o servidor criar uma pasta
+        void process()
         {
-            // 1. junta os objetos (itens) diretos da pasta "Music Player"
-            LLInventoryModel::cat_array_t*  pCats  = NULL;
-            LLInventoryModel::item_array_t* pItems = NULL;
-            gInventory.getDirectDescendentsOf(mSource, pCats, pItems);
-            if (pItems)
+            while (!mJobs.empty())
             {
-                for (const LLPointer<LLViewerInventoryItem>& pItem : *pItems)
+                Job& job = mJobs.front();
+                while (!job.mPath.empty())
                 {
-                    if (pItem)
+                    const LLUUID idChild = fsFindChildCategory(job.mFolder, job.mPath.front());
+                    if (idChild.isNull())
                     {
-                        mItems.push_back(pItem->getUUID());
+                        createFolder(job.mFolder, job.mPath.front());
+                        return; // createFolder() chama process() de novo
                     }
+                    job.mFolder = idChild;
+                    job.mPath.pop_front();
                 }
-            }
 
-            if (mItems.empty())
-            {
-                notify("Music Player: a pasta esta vazia (nada para mover).");
-                delete this;
-                return;
-            }
-
-            // 2. garante a raiz #RLV (cria se nao existir) e comeca a processar
-            const LLUUID idRlvRoot = RlvInventory::instance().getSharedRootID();
-            if (idRlvRoot.notNull())
-            {
-                mRlvRoot = idRlvRoot;
-                processNext();
-                return;
-            }
-            gInventory.createNewCategory(gInventory.getRootFolderID(), LLFolderType::FT_NONE, "#RLV",
-                [this](const LLUUID& idNew)
+                if (LLViewerInventoryItem* pItem = gInventory.getItem(job.mItem))
                 {
-                    if (idNew.isNull())
-                    {
-                        notify("Music Player: nao consegui criar a pasta #RLV.");
-                        delete this;
-                        return;
-                    }
-                    mRlvRoot = idNew;
-                    processNext();
-                });
+                    gInventory.changeItemParent(pItem, job.mFolder, false);
+                    ++mMoved;
+                }
+                mJobs.pop_front();
+            }
+
+            std::string strMsg = "Music Player -> #RLV: " + std::to_string(mMoved) + " objeto(s) movido(s)";
+            if (mSkipped)
+            {
+                strMsg += ", " + std::to_string(mSkipped) + " ignorado(s) (sem descricao valida)";
+            }
+            notify(strMsg + ".");
+            sRunning = false;
+            delete this;
         }
 
-        void processNext()
+        void createFolder(const LLUUID idParent, const std::string strName) // copias: a lista pode mudar no meio
         {
-            if (mItems.empty())
-            {
-                gInventory.notifyObservers();
-                std::string strMsg = "Music Player -> #RLV: " + std::to_string(mMoved) + " objeto(s) movido(s)";
-                if (mSkipped)
+            gInventory.createNewCategory(idParent, LLFolderType::FT_NONE, strName,
+                [this, strName](const LLUUID& idNew)
                 {
-                    strMsg += ", " + std::to_string(mSkipped) + " ignorado(s) (sem descricao valida)";
-                }
-                notify(strMsg + ".");
-                delete this;
-                return;
-            }
-
-            const LLUUID idItem = mItems.front();
-            mItems.pop_front();
-
-            LLViewerInventoryItem* pItem = gInventory.getItem(idItem);
-            if (!pItem)
-            {
-                ++mSkipped;
-                processNext();
-                return;
-            }
-
-            // descricao = "artista/musica/N" -> cadeia de pastas sob #RLV
-            std::deque<std::string> path = fsSplitRlvPath(pItem->getActualDescription());
-            if (path.empty())
-            {
-                ++mSkipped;
-                processNext();
-                return;
-            }
-
-            ensurePath(mRlvRoot, path,
-                [this, idItem](const LLUUID& idDest)
-                {
-                    LLViewerInventoryItem* pMove = gInventory.getItem(idItem);
-                    if (idDest.notNull() && pMove)
+                    if (idNew.notNull())
                     {
-                        gInventory.changeItemParent(pMove, idDest, false);
-                        ++mMoved;
+                        mJobs.front().mFolder = idNew;
+                        mJobs.front().mPath.pop_front();
                     }
                     else
                     {
-                        ++mSkipped;
+                        notify("Music Player: nao consegui criar a pasta '" + strName + "'. Tente de novo.");
+                        mJobs.clear(); // para aqui; o que falta continua na pasta "Music Player"
                     }
-                    processNext();
+                    process();
                 });
         }
 
-        // Acha-ou-cria a cadeia 'path' sob idParent; chama cbDone(idPastaMaisProfunda) no fim
-        // (ou null em caso de falha). Como a criacao e assincrona, isto pode retornar via callback.
-        void ensurePath(const LLUUID& idParent, std::deque<std::string> path, inventory_func_type cbDone)
-        {
-            if (path.empty())
-            {
-                cbDone(idParent);
-                return;
-            }
-            const std::string strName = path.front();
-            path.pop_front();
-
-            const LLUUID idChild = fsFindChildCategory(idParent, strName);
-            if (idChild.notNull())
-            {
-                ensurePath(idChild, path, cbDone);
-                return;
-            }
-            gInventory.createNewCategory(idParent, LLFolderType::FT_NONE, strName,
-                [this, path, cbDone](const LLUUID& idNew)
-                {
-                    if (idNew.isNull())
-                    {
-                        cbDone(LLUUID::null);
-                        return;
-                    }
-                    ensurePath(idNew, path, cbDone);
-                });
-        }
-
-        LLUUID             mSource;   // a pasta "Music Player"
-        LLUUID             mRlvRoot;  // #RLV
-        std::deque<LLUUID> mItems;    // objetos a mover
-        S32                mMoved;
-        S32                mSkipped;
+        static bool     sRunning;
+        std::deque<Job> mJobs;
+        S32             mMoved{ 0 };
+        S32             mSkipped{ 0 };
     };
+
+    bool FSMusicPlayerRlvImporter::sRunning = false;
 }
 // Fim da modificacao.
 
