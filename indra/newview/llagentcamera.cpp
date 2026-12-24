@@ -3215,12 +3215,34 @@ bool LLAgentCamera::setLookAt(ELookAtType target_type, LLViewerObject *object, L
 {
     static LLCachedControl<bool> isLocalPrivate(gSavedSettings, "PrivateLocalLookAtTarget", false);
 
+    // Modificado. (LookAt privado) Ao marcar "Don't send my look at targets to others", envia de novo na hora.
+    // Senao o ultimo alvo (ex.: zoom numa pessoa) continua na tela dos outros ate a camera mudar de alvo.
+    static LLCachedControl<bool> is_private(gSavedSettings, "PrivateLookAtTarget", false);
+    static bool was_private = is_private();
+    if (was_private != is_private())
+    {
+        was_private = is_private();
+        if (mLookAt && !mLookAt->isDead())
+        {
+            mLookAt->setNeedsSendToSim(true);
+        }
+    }
+    // Fim da modificacao.
+
     // AO, set to absolutely nothing if local lookats are disabled.
     if(isLocalPrivate)
     {
             position.clearVec();
             target_type = LOOKAT_TARGET_NONE;
             object = gAgentAvatarp;
+
+            // Modificado. (LookAt privado) NONE tem a prioridade mais baixa: nao tirava o alvo anterior, que ficava
+            // preso na tela dos outros mesmo depois do Esc. CLEAR apaga; no quadro seguinte ja e NONE.
+            if (mLookAt && !mLookAt->isDead() && mLookAt->getLookAtType() != LOOKAT_TARGET_NONE)
+            {
+                target_type = LOOKAT_TARGET_CLEAR;
+            }
+            // Fim da modificacao.
     }
 
     else if(object && object->isAttachment())

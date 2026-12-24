@@ -305,18 +305,22 @@ void LLHUDEffectLookAt::packData(LLMessageSystem *mesgsys)
     bool is_self = source_avatar && source_avatar->isSelf();
     static LLCachedControl<bool> is_private(gSavedSettings, "PrivateLookAtTarget", false);
     static LLCachedControl<bool> isLocalPrivate(gSavedSettings, "PrivateLocalLookAtTarget", false);
+    // Modificado. (LookAt privado) Sem alvo (NONE) sempre e enviado: nao revela nada, e e o que apaga o ponto anterior
+    // da tela dos outros. Com alvo, tudo e escondido, inclusive olhar para quem fala no chat (AUTO_LISTEN), que passava.
+    const bool has_target = target_type != LOOKAT_TARGET_NONE;
+    // Fim da modificação.
     if (!is_self) //AW: TODO: find out why this happens at all and fix there
     {
         LL_DEBUGS("HUDEffect") << "Non-self Avatar HUDEffectLookAt message for ID: " << source_avatar->getID().asString() << LL_ENDL;
         markDead();
         return;
     }
-    else if (isLocalPrivate && is_private) // AO: send nothing if we're not showing anything ourselves
+    else if (isLocalPrivate && is_private && has_target) // Modificado. (has_target) // AO: send nothing if we're not showing anything ourselves
     {
         markDead();
         return;
     }
-    else if (is_private && target_type != LOOKAT_TARGET_AUTO_LISTEN) // AW: spoof boring lookat target to others if we still want real local effects.
+    else if (is_private && has_target) // Modificado. (era target_type != LOOKAT_TARGET_AUTO_LISTEN) // AW: spoof boring lookat target to others if we still want real local effects.
     {
         //this mimicks "do nothing"
         target_type = LOOKAT_TARGET_AUTO_LISTEN;
@@ -341,7 +345,7 @@ void LLHUDEffectLookAt::packData(LLMessageSystem *mesgsys)
 
     // pack both target object and position
     // position interpreted as offset if target object is non-null
-    if (mTargetObject)
+    if (target_object) // Modificado. (era mTargetObject: com zoom no chao, o ponto falso ia para o canto do mapa)
     {
         htolememcpy(&(packed_data[TARGET_OBJECT]), target_object->mID.mData, MVT_LLUUID, 16);
     }
@@ -352,8 +356,8 @@ void LLHUDEffectLookAt::packData(LLMessageSystem *mesgsys)
 
     htolememcpy(&(packed_data[TARGET_POS]), target_offset_global.mdV, MVT_LLVector3d, 24);
 
-    // Modificado.
-    if (gSavedPerAccountSettings.getBOOL("MulticoloredLookAtTarget"))
+    // Modificado. (NONE nao ganha cor: e ele que apaga o ponto)
+    if (gSavedPerAccountSettings.getBOOL("MulticoloredLookAtTarget") && target_type != LOOKAT_TARGET_NONE)
     {
         ++mMulticoloredLookAtTargetIndex;
         if (mMulticoloredLookAtTargetIndex == ELookAtType::LOOKAT_NUM_TARGETS)
@@ -756,7 +760,10 @@ public:
 
     bool tick() override
     {
-        if (!gSavedPerAccountSettings.getBOOL("FunLookAt") || gAgentAvatarp.isNull())
+        // Modificado. (LookAt privado) Com as duas opcoes marcadas nada e enviado: apaga os pontos, senao os ultimos
+        // ficariam presos na tela dos outros.
+        const bool hidden = gSavedSettings.getBOOL("PrivateLookAtTarget") && gSavedSettings.getBOOL("PrivateLocalLookAtTarget");
+        if (!gSavedPerAccountSettings.getBOOL("FunLookAt") || hidden || gAgentAvatarp.isNull())
         {
             // Modificado. Desligando: primeiro manda LOOKAT_TARGET_CLEAR (duracao 0: some na hora
             // nos outros e para a rotacao da cabeca); so no tick seguinte mata os efeitos, dando
