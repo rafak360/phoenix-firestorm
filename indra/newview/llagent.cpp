@@ -571,6 +571,8 @@ void LLAgent::init()
     gSavedPerAccountSettings.declareBOOL("MulticoloredLookAtTarget", false, "Declared in code.", LLControlVariable::PERSIST_NONDFT);
     gSavedPerAccountSettings.declareBOOL("FunLookAt", false, "Declared in code.", LLControlVariable::PERSIST_NONDFT); // Modificado.
     gSavedPerAccountSettings.declareBOOL("FunRainbow", false, "Declared in code.", LLControlVariable::PERSIST_NONDFT); // Modificado. (Fun Rainbow)
+    gSavedPerAccountSettings.declareBOOL("FunText", false, "Declared in code.", LLControlVariable::PERSIST_NO); // Modificado. (Fun Text: sempre comeca desligado)
+    gSavedPerAccountSettings.declareString("FunTextMessage", "", "Declared in code.", LLControlVariable::PERSIST_NONDFT); // Modificado. (Fun Text: a ultima frase)
     gSavedPerAccountSettings.declareBOOL("BotNavigation", false, "Declared in code.", LLControlVariable::PERSIST_NONDFT); // Modificado. (Bot Navigation)
     gSavedPerAccountSettings.declareBOOL("EnterGodMode", false, "Declared in code.", LLControlVariable::PERSIST_NONDFT);
     // Local AO (ghost animations).
@@ -592,6 +594,7 @@ void LLAgent::init()
     LocalAnimationKeeper::instance().start();
     fsStartLookAtStar(); // Modificado. (Fun LookAt visivel para outros)
     fsStartRainbow(); // Modificado. (Fun Rainbow visivel para outros)
+    fsStartFunText(); // Modificado. (Fun Text visivel para outros)
     fsStartBotNavigation(); // Modificado. (Bot Navigation - piloto automatico)
     // Fim da modificação.
 

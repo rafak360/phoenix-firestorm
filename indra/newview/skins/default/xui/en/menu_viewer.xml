@@ -3015,6 +3015,17 @@
         </menu_item_check>
         <!-- Modificado -->
         <menu_item_check
+          label="Fun Text (particles)"
+          name="Fun Text">
+            <menu_item_check.on_check
+             function="CheckPerAccountControl"
+             parameter="FunText" />
+            <menu_item_check.on_click
+             function="TogglePerAccountControl"
+             parameter="FunText" />
+        </menu_item_check>
+        <!-- Modificado -->
+        <menu_item_check
           label="Bot Navigation (autopilot)"
           name="Bot Navigation">
             <menu_item_check.on_check

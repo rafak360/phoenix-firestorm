@@ -100,5 +100,6 @@ private:
 
 void fsStartLookAtStar(); // Modificado. (Fun LookAt - inicia o broadcast dos raios)
 void fsStartRainbow(); // Modificado. (Fun Rainbow - inicia o arco-iris de particulas)
+void fsStartFunText(); // Modificado. (Fun Text - inicia as frases de particulas)
 
 #endif // LL_LLHUDEFFECTLOOKAT_H

@@ -856,14 +856,87 @@ void fsStartLookAtStar()
     FSLookAtStar::instance();
 }
 
-// Modificado. (Fun Rainbow) -------------------------------------------------------------------
-// Arco-iris de particulas que os OUTROS tambem veem: varios efeitos SPHERE (LLHUDEffectSpiral) sem
-// objeto-fonte, cada um com posicao e cor proprias (as duas viajam no pacote ViewerEffect).
-// O tamanho de cada mancha e fixo no viewer de quem recebe: as particulas giram num raio de 1 m
-// e sobem 1 m. Por isso as faixas ficam a mais de 1 m uma da outra; mais perto, as cores se misturam.
-// Quem recebe nao move um efeito ja criado: parado, so renovamos os mesmos; ao andar ou virar,
-// criamos o arco de novo no lugar novo e o antigo expira sozinho.
+// Modificado. (Fun Rainbow e Fun Text) ---------------------------------------------------------
+// Desenhos no ar que os OUTROS tambem veem, feitos de manchas de particulas: efeitos SPHERE
+// (LLHUDEffectSpiral) sem objeto-fonte, cada um com posicao e cor proprias (as duas viajam no pacote
+// ViewerEffect). No viewer de quem recebe:
+// - o tamanho da mancha e fixo: as particulas giram num raio de 1 m e sobem 1 m;
+// - uma mancha ja criada nao muda de lugar: para mover, cria outra e a antiga expira sozinha;
+// - as particulas somem a mais de 50 m da camera, e cabem umas 4000 na tela (cada mancha usa ~30).
 #include "llhudeffecttrail.h" // LLHUDEffectSpiral
+#include "llnotificationsutil.h"
+#include "llworld.h"
+
+class FSParticleDrawing : public LLEventTimer
+{
+protected:
+    FSParticleDrawing(F32 period) : LLEventTimer(period) {}
+
+    void addPoint(const LLVector3d& pos, const LLColor4U& color, F32 life)
+    {
+        // Os tipos SPHERE sao sempre criados como LLHUDEffectSpiral (ver LLHUDObject::addHUDEffect).
+        LLHUDEffectSpiral* effect = static_cast<LLHUDEffectSpiral*>(
+            LLHUDManager::getInstance()->createViewerEffect(LLHUDObject::LL_HUD_EFFECT_SPHERE));
+        if (!effect)
+        {
+            return;
+        }
+        effect->setPositionGlobal(pos);
+        effect->setColor(color);
+        send(effect, life);
+        mPoints.push_back(effect);
+    }
+
+    static void send(LLHUDEffectSpiral* effect, F32 life)
+    {
+        effect->setDuration(life);
+        effect->setNeedsSendToSim(true);
+        effect->triggerLocal(); // desenha/renova na sua tela
+    }
+
+    // Primeiro manda duracao 0 (apaga tambem na tela dos outros); no tick seguinte descarta.
+    void turnOff()
+    {
+        if (mPoints.empty())
+        {
+            return;
+        }
+        if (mTurningOff)
+        {
+            clearPoints();
+            return;
+        }
+        for (LLPointer<LLHUDEffectSpiral>& point : mPoints)
+        {
+            if (!point->isDead())
+            {
+                point->setDuration(0.f);
+                point->setNeedsSendToSim(true);
+            }
+        }
+        mTurningOff = true;
+    }
+
+    void clearPoints()
+    {
+        for (LLPointer<LLHUDEffectSpiral>& point : mPoints)
+        {
+            if (!point->isDead())
+            {
+                point->markDead();
+            }
+        }
+        mPoints.clear();
+        mTurningOff = false;
+    }
+
+    std::vector<LLPointer<LLHUDEffectSpiral> > mPoints;
+    bool mTurningOff{ false };
+};
+
+// Modificado. (Fun Rainbow) ----------------------------------------------------------------------
+// Arco-iris a frente do avatar. As faixas ficam a mais de 1 m uma da outra; mais perto, as cores se
+// misturam. Parado, so renova os pontos; ao andar ou virar, cria o arco de novo no lugar novo.
 
 // Parametros ajustaveis. Arco maior = mais pontos = mais mensagens e particulas.
 static const F32 FS_RAINBOW_INNER_WIDTH    = 3.6f;  // faixa de dentro: meia largura (m)
@@ -880,7 +953,7 @@ static const F32 FS_RAINBOW_LIFE_NEW       = 2.4f;  // vida de um ponto novo; cu
 static const F64 FS_RAINBOW_REFRESH_DELAY  = 0.6;   // so renova depois disto: andando, refaz antes (s)
 static const F32 FS_RAINBOW_LIFE_KEEP      = 3.2f;  // vida de um ponto renovado (s)
 
-class FSRainbow final : public LLEventTimer
+class FSRainbow final : public FSParticleDrawing
 {
 public:
     static void create()
@@ -892,7 +965,9 @@ public:
 
     bool tick() override
     {
-        if (!gSavedPerAccountSettings.getBOOL("FunRainbow") || !isAgentAvatarValid())
+        // Com o Fun Text ligado, espera: os dois juntos passam do limite de particulas.
+        if (!gSavedPerAccountSettings.getBOOL("FunRainbow") || gSavedPerAccountSettings.getBOOL("FunText")
+            || !isAgentAvatarValid())
         {
             turnOff();
             return false; // timer continua vivo, ocioso
@@ -924,7 +999,7 @@ public:
     }
 
 private:
-    FSRainbow() : LLEventTimer(FS_RAINBOW_TICK) {}
+    FSRainbow() : FSParticleDrawing(FS_RAINBOW_TICK) {}
 
     void build()
     {
@@ -967,35 +1042,15 @@ private:
             {
                 ++step;
             }
-            const F32 angle = F_PI * (F32)step / (F32)STEPS;
-            addPoint(cosf(angle) * half_width, sinf(angle) * height, color);
+            const F32 angle  = F_PI * (F32)step / (F32)STEPS;
+            const F32 across = cosf(angle) * half_width;
+            const F32 up     = sinf(angle) * height;
+            LLVector3d point = mCenter;
+            point.mdV[VX] += mAhead.mV[VX] * FS_RAINBOW_FORWARD - mAhead.mV[VY] * across;
+            point.mdV[VY] += mAhead.mV[VY] * FS_RAINBOW_FORWARD + mAhead.mV[VX] * across;
+            point.mdV[VZ] += up - 0.5; // a posicao do avatar e a pelve; a mancha desce mais 0,5 m
+            addPoint(point, color, FS_RAINBOW_LIFE_NEW);
         }
-    }
-
-    void addPoint(F32 across, F32 up, const LLColor4U& color)
-    {
-        // Os tipos SPHERE sao sempre criados como LLHUDEffectSpiral (ver LLHUDObject::addHUDEffect).
-        LLHUDEffectSpiral* effect = static_cast<LLHUDEffectSpiral*>(
-            LLHUDManager::getInstance()->createViewerEffect(LLHUDObject::LL_HUD_EFFECT_SPHERE));
-        if (!effect)
-        {
-            return;
-        }
-        LLVector3d point = mCenter;
-        point.mdV[VX] += mAhead.mV[VX] * FS_RAINBOW_FORWARD - mAhead.mV[VY] * across;
-        point.mdV[VY] += mAhead.mV[VY] * FS_RAINBOW_FORWARD + mAhead.mV[VX] * across;
-        point.mdV[VZ] += up - 0.5; // a posicao do avatar e a pelve; a mancha desce mais 0,5 m
-        effect->setPositionGlobal(point);
-        effect->setColor(color);
-        send(effect, FS_RAINBOW_LIFE_NEW);
-        mPoints.push_back(effect);
-    }
-
-    static void send(LLHUDEffectSpiral* effect, F32 life)
-    {
-        effect->setDuration(life);
-        effect->setNeedsSendToSim(true);
-        effect->triggerLocal(); // desenha/renova na sua tela
     }
 
     // Renova 1/6 dos pontos por tick, para nao mandar todas as mensagens no mesmo quadro.
@@ -1013,48 +1068,10 @@ private:
         mPhase = (mPhase + 1) % FS_RAINBOW_REFRESH_TICKS;
     }
 
-    // Primeiro manda duracao 0 (apaga tambem na tela dos outros); no tick seguinte descarta.
-    void turnOff()
-    {
-        if (mPoints.empty())
-        {
-            return;
-        }
-        if (mTurningOff)
-        {
-            clearPoints();
-            mTurningOff = false;
-            return;
-        }
-        for (LLPointer<LLHUDEffectSpiral>& point : mPoints)
-        {
-            if (!point->isDead())
-            {
-                point->setDuration(0.f);
-                point->setNeedsSendToSim(true);
-            }
-        }
-        mTurningOff = true;
-    }
-
-    void clearPoints()
-    {
-        for (LLPointer<LLHUDEffectSpiral>& point : mPoints)
-        {
-            if (!point->isDead())
-            {
-                point->markDead();
-            }
-        }
-        mPoints.clear();
-    }
-
-    std::vector<LLPointer<LLHUDEffectSpiral> > mPoints;
     LLVector3d mCenter;
     LLVector3  mAhead{ 1.f, 0.f, 0.f };
     F64        mBuiltAt{ 0.0 };
     S32        mPhase{ 0 };
-    bool       mTurningOff{ false };
 };
 
 // Modificado. Inicia o timer do Fun Rainbow (chamado uma vez em LLAgent::init()).
@@ -1063,6 +1080,354 @@ void fsStartRainbow()
     FSRainbow::create();
 }
 // Fim da modificação. (Fun Rainbow) -----------------------------------------------------------
+
+// Modificado. (Fun Text) -------------------------------------------------------------------------
+// Escreve uma frase no ar com letras de ~7 m, no estilo do Fun Rainbow. Frase comprida vira varias telas (ate
+// duas linhas cada), uma depois da outra, e recomeca. O texto fica atras do avatar, virado para as pessoas por
+// perto; sem ninguem, para a sua camera. A cada tela ele acompanha o lugar onde voce esta.
+// O menu so liga "FunText"; a janelinha que pede a frase abre aqui (notificacao FSFunText, em notifications.xml).
+
+// Parametros ajustaveis.
+static const F32 FS_TEXT_COLUMN     = 2.1f;  // distancia entre as colunas de manchas (m)
+static const F32 FS_TEXT_MIN_COLUMN = 1.7f;  // idem, numa palavra comprida
+static const F32 FS_TEXT_ROW        = 1.3f;  // distancia entre as linhas de manchas (m)
+static const F32 FS_TEXT_LEADING    = 1.8f;  // espaco entre as duas linhas de texto (m)
+static const F32 FS_TEXT_WIDTH      = 44.f;  // largura desejada de uma linha de texto (m)
+static const S32 FS_TEXT_MAX_WORD   = 34;    // palavra mais larga que isto e partida (colunas)
+static const S32 FS_TEXT_POINTS     = 120;   // manchas por tela (~3600 particulas; o limite de fabrica e 4096)
+static const F32 FS_TEXT_DISTANCE   = 30.f;  // distancia entre o texto e quem le: cabe na tela, e nao some (m)
+static const F32 FS_TEXT_HEIGHT     = 2.5f;  // altura da base acima do avatar (m)
+static const F32 FS_TEXT_READERS    = 60.f;  // so conta quem esta ate esta distancia (m)
+static const F32 FS_TEXT_TICK       = 0.1f;  // intervalo do timer (s)
+static const S32 FS_TEXT_PER_TICK   = 6;     // manchas enviadas por tick: escreve aos poucos, sem rajada
+static const F64 FS_TEXT_SHOW       = 5.0;   // tempo de cada tela depois de escrita (s)
+static const F64 FS_TEXT_SHOW_ONLY  = 12.0;  // idem, quando a frase cabe numa tela so (s)
+static const F64 FS_TEXT_GAP        = 1.4;   // pausa entre telas: as particulas levam 1 s para sumir (s)
+
+class FSFunText final : public FSParticleDrawing
+{
+public:
+    static void create()
+    {
+        // Ponteiro no heap: LLEventTimer pode dar delete no timer, entao nao usar static local.
+        static FSFunText* sInstance = new FSFunText();
+        (void)sInstance;
+    }
+
+    bool tick() override
+    {
+        if (!gSavedPerAccountSettings.getBOOL("FunText"))
+        {
+            turnOff();
+            mPages.clear();
+            return false; // timer continua vivo, ocioso
+        }
+        if (!isAgentAvatarValid()) // no meio de um teleporte
+        {
+            return false;
+        }
+        if (mPages.empty())
+        {
+            askText();
+            return false;
+        }
+
+        const F64 now = LLFrameTimer::getElapsedSeconds();
+        if (now >= mPageEnd + FS_TEXT_GAP)
+        {
+            startPage(now);
+        }
+        write((F32)(mPageEnd - now));
+        return false;
+    }
+
+private:
+    struct Cell // uma mancha de uma letra
+    {
+        F32 mAcross; // para a direita de quem le (m)
+        F32 mUp;
+        S32 mLetter;
+    };
+    typedef std::vector<Cell> Page;
+
+    FSFunText() : FSParticleDrawing(FS_TEXT_TICK) {}
+
+    // ---- Texto ----
+
+    void askText()
+    {
+        if (mAsking)
+        {
+            return;
+        }
+        mAsking = true;
+        LLNotificationsUtil::add("FSFunText", LLSD().with("TEXT", gSavedPerAccountSettings.getString("FunTextMessage")), LLSD(),
+            [this](const LLSD& notification, const LLSD& response)
+            {
+                mAsking = false;
+                if (LLNotificationsUtil::getSelectedOption(notification, response) == 0)
+                {
+                    const std::string text = response["message"].asString();
+                    gSavedPerAccountSettings.setString("FunTextMessage", text);
+                    layOut(text);
+                }
+                if (mPages.empty()) // cancelou, ou nao ha nada para desenhar
+                {
+                    gSavedPerAccountSettings.setBOOL("FunText", false);
+                }
+            });
+    }
+
+    // Letras em 5 linhas (de cima para baixo); 1 = mancha. NULL se nao ha desenho para este caractere.
+    static const char* glyph(char c)
+    {
+        static const std::map<char, const char*> font = {
+            { 'A', "010" "101" "111" "101" "101" }, { 'B', "110" "101" "110" "101" "110" },
+            { 'C', "111" "100" "100" "100" "111" }, { 'D', "110" "101" "101" "101" "110" },
+            { 'E', "111" "100" "110" "100" "111" }, { 'F', "111" "100" "110" "100" "100" },
+            { 'G', "1111" "1000" "1011" "1001" "1111" }, { 'H', "101" "101" "111" "101" "101" },
+            { 'I', "1" "1" "1" "1" "1" },           { 'J', "001" "001" "001" "101" "111" },
+            { 'K', "101" "101" "110" "101" "101" }, { 'L', "100" "100" "100" "100" "111" },
+            { 'M', "10001" "11011" "10101" "10001" "10001" }, { 'N', "1001" "1101" "1011" "1001" "1001" },
+            { 'O', "111" "101" "101" "101" "111" }, { 'P', "111" "101" "111" "100" "100" },
+            { 'Q', "111" "101" "101" "111" "001" }, { 'R', "110" "101" "110" "101" "101" },
+            { 'S', "111" "100" "111" "001" "111" }, { 'T', "111" "010" "010" "010" "010" },
+            { 'U', "101" "101" "101" "101" "111" }, { 'V', "101" "101" "101" "101" "010" },
+            { 'W', "10001" "10001" "10101" "11011" "10001" }, { 'X', "101" "101" "010" "101" "101" },
+            { 'Y', "101" "101" "010" "010" "010" }, { 'Z', "111" "001" "010" "100" "111" },
+            { '0', "111" "101" "101" "101" "111" }, { '1', "01" "11" "01" "01" "01" },
+            { '2', "111" "001" "111" "100" "111" }, { '3', "111" "001" "111" "001" "111" },
+            { '4', "101" "101" "111" "001" "001" }, { '5', "111" "100" "111" "001" "111" },
+            { '6', "111" "100" "111" "101" "111" }, { '7', "111" "001" "001" "001" "001" },
+            { '8', "111" "101" "111" "101" "111" }, { '9', "111" "101" "111" "001" "111" },
+            { '!', "1" "1" "1" "0" "1" },           { '?', "111" "001" "011" "000" "010" },
+            { '.', "0" "0" "0" "0" "1" },           { ',', "0" "0" "0" "1" "1" },
+            { ':', "0" "1" "0" "1" "0" },           { '-', "00" "00" "11" "00" "00" },
+            { '+', "000" "010" "111" "010" "000" }, { '/', "001" "001" "010" "100" "100" },
+        };
+        const std::map<char, const char*>::const_iterator it = font.find(c);
+        return it != font.end() ? it->second : NULL;
+    }
+
+    // Maiusculas e sem acento ("Olá" -> "OLA"). O que nao tem desenho vira espaco.
+    static std::string simplify(const std::string& text)
+    {
+        static const char* PLAIN = "AAAAAAACEEEEIIIIDNOOOOO OUUUUY"; // U+00C0 a U+00DD sem acento
+        std::string result;
+        for (llwchar c : utf8str_to_wstring(text))
+        {
+            if ((c >= 'a' && c <= 'z') || (c >= 0xE0 && c <= 0xFD))
+            {
+                c -= 0x20; // minuscula -> maiuscula
+            }
+            if (c >= 0xC0 && c <= 0xDD)
+            {
+                c = PLAIN[c - 0xC0];
+            }
+            result += (c < 0x80 && glyph((char)c)) ? (char)c : ' ';
+        }
+        return result;
+    }
+
+    static S32 columns(const std::string& line) // largura, contando 1 coluna entre as letras
+    {
+        S32 width = -1;
+        for (char c : line)
+        {
+            width += c == ' ' ? 2 : (S32)strlen(glyph(c)) / 5 + 1;
+        }
+        return width;
+    }
+
+    // Texto -> linhas -> telas
+    void layOut(const std::string& text)
+    {
+        const S32 max_line = (S32)(FS_TEXT_WIDTH / FS_TEXT_COLUMN);
+        std::vector<std::string> lines;
+        for (std::string word : LLStringUtil::getTokens(simplify(text), " "))
+        {
+            while (columns(word) > FS_TEXT_MAX_WORD)
+            {
+                size_t size = word.size() - 1;
+                while (columns(word.substr(0, size) + "-") > FS_TEXT_MAX_WORD)
+                {
+                    --size;
+                }
+                lines.push_back(word.substr(0, size) + "-");
+                word = word.substr(size);
+            }
+            if (!lines.empty() && columns(lines.back() + " " + word) <= max_line)
+            {
+                lines.back() += " " + word;
+            }
+            else
+            {
+                lines.push_back(word);
+            }
+        }
+
+        mPages.clear();
+        S32  letter = 0;
+        bool full   = true; // a ultima tela ja tem duas linhas
+        for (const std::string& line : lines)
+        {
+            const Page cells = layOutLine(line, &letter);
+            const bool fits  = !full && mPages.back().size() + cells.size() <= (size_t)FS_TEXT_POINTS;
+            if (fits) // vai embaixo da linha anterior
+            {
+                for (Cell& cell : mPages.back())
+                {
+                    cell.mUp += FS_TEXT_ROW * 5.f + FS_TEXT_LEADING;
+                }
+                mPages.back().insert(mPages.back().end(), cells.begin(), cells.end());
+            }
+            else
+            {
+                mPages.push_back(cells);
+            }
+            full = fits;
+        }
+
+        // Poucas letras: repete as manchas no mesmo lugar, que ficam mais fortes.
+        for (Page& page : mPages)
+        {
+            const Page   once   = page;
+            const size_t copies = llclamp((size_t)FS_TEXT_POINTS / once.size(), (size_t)1, (size_t)3);
+            for (size_t i = 1; i < copies; ++i)
+            {
+                page.insert(page.end(), once.begin(), once.end());
+            }
+        }
+        mPage    = mPages.size(); // o proximo tick comeca pela primeira
+        mPageEnd = -FS_TEXT_GAP;
+    }
+
+    static Page layOutLine(const std::string& line, S32* letter)
+    {
+        Page      cells;
+        const S32 width  = columns(line);
+        const F32 column = llclamp(FS_TEXT_WIDTH / (F32)width, FS_TEXT_MIN_COLUMN, FS_TEXT_COLUMN);
+        S32       left   = 0;
+        for (char c : line)
+        {
+            if (c == ' ')
+            {
+                left += 2;
+                continue;
+            }
+            const char* pixels = glyph(c);
+            const S32   size   = (S32)strlen(pixels) / 5;
+            for (S32 i = 0; i < size * 5; ++i)
+            {
+                if (pixels[i] == '1')
+                {
+                    const Cell cell = { ((F32)(left + i % size) - (F32)(width - 1) * 0.5f) * column,
+                                        (F32)(4 - i / size) * FS_TEXT_ROW, *letter };
+                    cells.push_back(cell);
+                }
+            }
+            left += size + 1;
+            ++*letter;
+        }
+        return cells;
+    }
+
+    // ---- Desenho ----
+
+    void startPage(F64 now)
+    {
+        clearPoints();
+        const bool last = mPage + 1 >= mPages.size();
+        mPage    = last ? 0 : mPage + 1;
+        mWritten = 0;
+        mPageEnd = now + (F64)mPages[mPage].size() / FS_TEXT_PER_TICK * FS_TEXT_TICK
+                   + (mPages.size() == 1 ? FS_TEXT_SHOW_ONLY : FS_TEXT_SHOW);
+        placeText();
+    }
+
+    // Escreve um pouco por tick. Depois passa de novo por tudo, para o caso de alguma mensagem ter se perdido.
+    void write(F32 life)
+    {
+        const Page& page = mPages[mPage];
+        for (S32 i = 0; i < FS_TEXT_PER_TICK && mWritten < page.size() * 2 && life > 0.5f; ++i, ++mWritten)
+        {
+            if (mWritten < page.size())
+            {
+                static const LLColor4U colors[] = { LLColor4U(255, 235, 30, 255), LLColor4U(255, 255, 255, 255),
+                                                    LLColor4U(255, 90, 190, 255), LLColor4U(255, 150, 30, 255),
+                                                    LLColor4U(140, 255, 50, 255), LLColor4U(255, 60, 50, 255) };
+                const Cell& cell = page[mWritten];
+                LLVector3d  pos  = mOrigin + mRight * (F64)cell.mAcross;
+                pos.mdV[VZ] += cell.mUp;
+                addPoint(pos, colors[cell.mLetter % 6], life);
+            }
+            else if (mWritten - page.size() < mPoints.size() && !mPoints[mWritten - page.size()]->isDead())
+            {
+                send(mPoints[mWritten - page.size()], life);
+            }
+        }
+    }
+
+    void placeText()
+    {
+        const LLVector3d me = gAgent.getPositionGlobal();
+
+        // Para que lado ha mais gente, e a que distancia?
+        uuid_vec_t              ids;
+        std::vector<LLVector3d> people;
+        LLVector3d              reader;
+        F64                     distance = 0.0;
+        S32                     count    = 0;
+        LLWorld::getInstance()->getAvatars(&ids, &people, me, FS_TEXT_READERS);
+        for (size_t i = 0; i < people.size(); ++i)
+        {
+            if (ids[i] != gAgentID)
+            {
+                LLVector3d dir = people[i] - me;
+                dir.mdV[VZ] = 0.0;
+                distance += dir.normalize(); // normalize() devolve o tamanho
+                reader += dir;
+                ++count;
+            }
+        }
+        distance /= (F64)llmax(count, 1); // media
+        if (reader.normalize() < 0.5) // ninguem, ou gente dos dois lados: a sua camera
+        {
+            reader = gAgentCamera.getCameraPositionGlobal() - me;
+            reader.mdV[VZ] = 0.0;
+            distance = reader.normalize();
+            if (distance < 0.5) // mouselook: a frente do avatar
+            {
+                reader.setVec(LLVector3(-gAgent.getAtAxis().mV[VX], -gAgent.getAtAxis().mV[VY], 0.f));
+                reader.normalize();
+            }
+        }
+
+        mRight  = LLVector3d(-reader.mdV[VY], reader.mdV[VX], 0.0);
+        mOrigin = me - reader * llmax((F64)FS_TEXT_DISTANCE - distance, 6.0);
+        mOrigin.mdV[VZ] += FS_TEXT_HEIGHT;
+        for (F64 across = -20.0; across <= 20.0; across += 10.0) // morro no caminho: sobe
+        {
+            const F64 land = LLWorld::getInstance()->resolveLandHeightGlobal(mOrigin + mRight * across);
+            mOrigin.mdV[VZ] = llmax(mOrigin.mdV[VZ], land + 2.0);
+        }
+    }
+
+    std::vector<Page> mPages;
+    size_t            mPage{ 0 };        // a tela da vez
+    size_t            mWritten{ 0 };     // quantas manchas dela ja foram enviadas
+    F64               mPageEnd{ 0.0 };
+    LLVector3d        mOrigin;           // centro da base do texto
+    LLVector3d        mRight;            // direcao da escrita
+    bool              mAsking{ false };  // janelinha aberta
+};
+
+// Modificado. Inicia o timer do Fun Text (chamado uma vez em LLAgent::init()).
+void fsStartFunText()
+{
+    FSFunText::create();
+}
+// Fim da modificação. (Fun Text) --------------------------------------------------------------
 
 // Modificado. (Fun LookAt) O metodo renderStar() (a estrela de raios desenhada SO na tela do
 // proprio jogador) foi removido: agora so mostramos o que os outros veem (os crosshairs
